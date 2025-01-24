@@ -1,8 +1,8 @@
 #ifndef COMMON_H
 #define COMMON_H
 
-#define MAXNAMELEN 15
-#define MAXMSGLEN 200
+#define MAXNAMELEN 16
+#define MAXMSGLEN 256
 #define MAXPORTLEN 6
 #define BACKLOG 10  // how many pending connections queue will hold
 
@@ -19,7 +19,6 @@ typedef enum msg_type {
 } MessageType;
 
 typedef struct user {
-    int sockfd;
     char name[MAXNAMELEN];
 } User;
 

@@ -7,7 +7,6 @@
 #include "common.h"
 
 #include <arpa/inet.h>
-#include <errno.h>
 #include <netdb.h>
 #include <netinet/in.h>
 #include <pthread.h>
@@ -24,6 +23,7 @@
 
 typedef struct session {
     User *user;
+    int sockfd;
     pthread_t thrd;
 } Session;
 
@@ -134,9 +134,8 @@ int accept_connection(int sockfd)
 int request_user_info(int user_socket, User *user)
 {
     Message msg;
+    memset(&msg, 0, sizeof msg);
     msg.type = SERVER_INFO;
-    memcpy(&msg.target, user, sizeof *user);
-    memset(msg.data, 0, sizeof msg.data);
     strcpy(msg.data, "Welcome to the server!");
     if (net_send_msg(user_socket, &msg) != 0) {
         // TODO: Error message
@@ -147,15 +146,13 @@ int request_user_info(int user_socket, User *user)
         fprintf(stderr, "request_user_info: net_recv_msg has failed\n");
         return -1;
     }
-    user->sockfd = user_socket;
-    // printf("%s: Obtained user info from user \"%s\"\n", __FUNCTION__, user->name);
-    printf("%s: Obtained user info from user \"%s\"\n", __FUNCTION__, reply.data);
+    strncpy(user->name, reply.data, MAXNAMELEN);
     return 0;
 }
 
 void deny_user(int user_socket)
 {
-    Message msg = { .type = SERVER_DENY, .target = { user_socket, "" }, .data = { 0 } };
+    Message msg = { .type = SERVER_DENY, .target = { "" }, .data = { 0 } };
     strcpy(msg.data, "Channel is full");
     net_send_msg(user_socket, &msg);
     printf("%s: Denied user\n", __FUNCTION__);
@@ -169,10 +166,12 @@ void * handle_user(void *args)
     printf("%s\n", __FUNCTION__);
 }
 
-void start_session(Session *s, User *user)
+void start_session(Session *s, User *user, int user_socket)
 {
     s->user = user;
+    s->sockfd = user_socket;
     pthread_create(&s->thrd, NULL, handle_user, NULL);
+    printf("%s: {s->user.name = %s, s->sockfd = %d}\n", __FUNCTION__, s->user->name, s->sockfd);
 }
 
 int main(int argc, char *argv[])
@@ -205,8 +204,8 @@ int main(int argc, char *argv[])
 
         User *new_usr = &users[user_cnt];
         request_user_info(newfd, new_usr);
-        // Session *new_session = &sessions[user_cnt];
-        // start_session(new_session, new_usr);
+        Session *new_session = &sessions[user_cnt];
+        start_session(new_session, new_usr, newfd);
         user_cnt++;
     }
 
