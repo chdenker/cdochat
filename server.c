@@ -134,6 +134,7 @@ int accept_connection(int sockfd)
 int request_user_info(int user_socket, User *user)
 {
     Message msg;
+    log_debug("{user_socket = %d, user = %p}\n", user_socket, user);
     memset(&msg, 0, sizeof msg);
     msg.type = SERVER_INFO;
     strcpy(msg.data, "Welcome to the server!");
@@ -171,7 +172,7 @@ void start_session(Session *s, User *user, int user_socket)
     s->user = user;
     s->sockfd = user_socket;
     pthread_create(&s->thrd, NULL, handle_user, NULL);
-    printf("%s: {s->user.name = %s, s->sockfd = %d}\n", __FUNCTION__, s->user->name, s->sockfd);
+    log_debug("{s->user.name = %s, s->sockfd = %d}\n", s->user->name, s->sockfd);
 }
 
 int main(int argc, char *argv[])
