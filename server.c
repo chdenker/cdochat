@@ -7,9 +7,11 @@
 #include "common.h"
 
 #include <arpa/inet.h>
+#include <ctype.h>
 #include <netdb.h>
 #include <netinet/in.h>
 #include <pthread.h>
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -131,6 +133,54 @@ int accept_connection(int sockfd)
     return newfd;
 }
 
+int send_err_msg(int user_socket, const char *err_str)
+{
+    Message err_msg;
+    memset(&err_msg, 0, sizeof err_msg);
+    err_msg.type = SERVER_DENY;
+    strcpy(err_msg.data, err_str);
+    if (net_send_msg(user_socket, &err_msg) != 0) {
+        log_error("net_send_msg of the error message has failed\n");
+        return -1;
+    }
+    return 0;
+}
+
+// Ensure that username is valid (only allowed characters, null-terminated and not too long)
+bool username_valid(int user_socket, const char *user_name)
+{
+    bool name_valid = false;
+    for (size_t i = 0; i <= NAMESIZE; i++) {
+        int c = user_name[i];
+        if (c == '\0') {
+            if (i == 0) {
+                name_valid = false;
+                char err_str[] = "Username must not be empty";
+                send_err_msg(user_socket, err_str);
+                log_error("username is empty");
+                return false;
+            }
+            name_valid = true;
+            break;
+        }
+        if (!isalnum(c) && c != '-' && c != '_' && c != '@') {
+            name_valid = false;
+            char err_str[] = "Username invalid. Must contain only alphanumerical characters or the symbols \"-\", \"_\" or \"@\".";
+            send_err_msg(user_socket, err_str);
+            log_error("username contains invalid characters");
+            return false;
+        }
+        if (i == NAMESIZE) {
+            name_valid = false;
+            char err_str[100];
+            sprintf(err_str, "Username is too long (must be at most %d characters long)", MAXNAMELEN);
+            send_err_msg(user_socket, err_str);
+            return false;
+        }
+    }
+    return name_valid;
+}
+
 int request_user_info(int user_socket, User *user)
 {
     Message msg;
@@ -147,7 +197,14 @@ int request_user_info(int user_socket, User *user)
         fprintf(stderr, "request_user_info: net_recv_msg has failed\n");
         return -1;
     }
-    strncpy(user->name, reply.data, MAXNAMELEN);
+
+    if (!username_valid(user_socket, reply.data)) {
+        log_error("username invalid");
+        return -1;
+    }
+    
+    memcpy(user->name, reply.data, NAMESIZE);
+
     return 0;
 }
 

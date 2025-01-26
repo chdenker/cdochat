@@ -74,6 +74,9 @@ int main(int argc, char *argv[])
     strcpy(msg.data, "ClientUser");
     net_send_msg(sockfd, &msg);
 
+    net_recv_msg(sockfd, &msg);
+    printf("main: Received message { %d, %s }\n", msg.type, msg.data);
+
     close(sockfd);
 
     return 0;

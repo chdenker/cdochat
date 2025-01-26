@@ -1,8 +1,12 @@
 #ifndef COMMON_H
 #define COMMON_H
 
-#define MAXNAMELEN 16
-#define MAXMSGLEN 256
+#define MAXNAMELEN  15
+#define NAMESIZE    (MAXNAMELEN + 1)
+
+#define MAXMSGLEN   255
+#define MSGSIZE     (MAXMSGLEN + 1)
+
 #define MAXPORTLEN 6
 #define BACKLOG 10  // how many pending connections queue will hold
 
@@ -20,13 +24,13 @@ typedef enum msg_type {
 } MessageType;
 
 typedef struct user {
-    char name[MAXNAMELEN];
+    char name[NAMESIZE];
 } User;
 
 typedef struct message {
     MessageType type;
     User target;
-    char data[MAXMSGLEN];
+    char data[MSGSIZE];
 } Message;
 
 // Networking procedures
