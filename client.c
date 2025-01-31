@@ -74,8 +74,34 @@ int main(int argc, char *argv[])
     strcpy(msg.data, "ClientUser");
     net_send_msg(sockfd, &msg);
 
-    net_recv_msg(sockfd, &msg);
-    printf("main: Received message { %d, %s }\n", msg.type, msg.data);
+    net_recv_msg(sockfd, &msg); // User join message
+    printf("%s\n", msg.data);
+
+    while (1) {
+        printf("Message: ");
+        char buf[MAXMSGLEN];
+        fgets(buf, MAXMSGLEN, stdin);
+        buf[strcspn(buf, "\n")] = '\0';
+        if (strcmp(buf, "/exit") == 0) {
+            Message msg;
+            memset(&msg, 0, sizeof msg);
+            msg.type = CLIENT_QUIT;
+            strcpy(msg.target.name, "ClientUser");
+            strcpy(msg.data, buf);
+            net_send_msg(sockfd, &msg);
+            break;
+        }
+
+        Message msg;
+        memset(&msg, 0, sizeof msg);
+        msg.type = CLIENT_MSG;
+        strcpy(msg.target.name, "ClientUser");
+        strcpy(msg.data, buf);
+        net_send_msg(sockfd, &msg);
+
+        net_recv_msg(sockfd, &msg);
+        printf("<%s> %s\n", msg.target.name, msg.data);
+    }
 
     close(sockfd);
 

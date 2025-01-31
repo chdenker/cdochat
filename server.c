@@ -27,6 +27,7 @@ typedef struct session {
     User *user;
     int sockfd;
     pthread_t thrd;
+    bool active;
 } Session;
 
 struct addrinfo * create_server_info(char *port)
@@ -189,12 +190,12 @@ int request_user_info(int user_socket, User *user)
     msg.type = SERVER_INFO;
     strcpy(msg.data, "Welcome to the server!");
     if (net_send_msg(user_socket, &msg) != 0) {
-        // TODO: Error message
+        log_error("net_send_msg has failed\n");
         return -1;
     }
     Message reply;
     if (net_recv_msg(user_socket, &reply) <= 0) {
-        fprintf(stderr, "request_user_info: net_recv_msg has failed\n");
+        log_error("net_recv_msg has failed\n");
         return -1;
     }
 
@@ -218,18 +219,58 @@ void deny_user(int user_socket)
 
 void * handle_user(void *args)
 {
-    // Check for incoming messages from user
-    // Process these messages (and update server data if necessary)
-    // Send reply
-    printf("%s\n", __FUNCTION__);
+    Session *s = (Session *) args;
+    while (s->active) {
+        // Check for incoming messages from user
+        Message msg;
+        if (net_recv_msg(s->sockfd, &msg) <= 0) {
+            s->active = false;
+            log_debug("net_recv_msg has failed. Session set to inactive.");
+            break;
+        }
+        // Process these messages (and update server data if necessary)
+        log_debug("new message {type = %d, user = \"%s\", data = \"%s\"}\n", msg.type, msg.target.name, msg.data);
+        switch (msg.type) {
+        case CLIENT_MSG:
+            printf("<%s> %s\n", msg.target.name, msg.data);
+            // Send reply
+            net_send_msg(s->sockfd, &msg);
+            break;
+        case CLIENT_QUIT:
+            s->active = false;
+            printf("* %s has left the chat.\n", s->user->name);
+            break;
+        default:
+            break;
+        }
+    }
+    return NULL;
 }
 
 void start_session(Session *s, User *user, int user_socket)
 {
     s->user = user;
     s->sockfd = user_socket;
-    pthread_create(&s->thrd, NULL, handle_user, NULL);
+    s->active = true;
+    pthread_create(&s->thrd, NULL, handle_user, s);
     log_debug("{s->user.name = %s, s->sockfd = %d}\n", s->user->name, s->sockfd);
+}
+
+void broadcast(Session *sessions, size_t session_count, const char *s)
+{
+    Message msg;
+    msg.type = SERVER_MSG;
+    strncpy(msg.data, s, MSGSIZE);
+    msg.data[MSGSIZE - 1] = '\0'; // defensive programming...
+    for (size_t i = 0; i < session_count; i++) {
+        char *target_name = sessions[i].user->name;
+        memset(msg.target.name, 0, NAMESIZE);
+        strncpy(msg.target.name, target_name, NAMESIZE);
+        msg.target.name[NAMESIZE - 1] = '\0';
+        if (net_send_msg(sessions[i].sockfd, &msg) != 0) {
+            log_error("net_send_msg has failed\n");
+        }
+    }
 }
 
 int main(int argc, char *argv[])
@@ -241,6 +282,7 @@ int main(int argc, char *argv[])
 
     int sockfd = setup_listening_socket(argv[1]);
 
+    // TODO: Add SIGTERM handler...
     // setup_signal_handling();
 
     printf("server: wait for connections...\n");
@@ -265,6 +307,10 @@ int main(int argc, char *argv[])
         Session *new_session = &sessions[user_cnt];
         start_session(new_session, new_usr, newfd);
         user_cnt++;
+        char user_joined_msg[100];
+        sprintf(user_joined_msg, "* %s has joined the chat.", new_usr->name);
+        printf("%s\n", user_joined_msg);
+        broadcast(sessions, user_cnt, user_joined_msg);
     }
 
     close(sockfd);
