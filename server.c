@@ -225,6 +225,7 @@ void * handle_user(void *args)
         Message msg;
         if (net_recv_msg(s->sockfd, &msg) <= 0) {
             s->active = false;
+            close(s->sockfd);
             log_debug("net_recv_msg has failed. Session set to inactive.");
             break;
         }
@@ -238,6 +239,7 @@ void * handle_user(void *args)
             break;
         case CLIENT_QUIT:
             s->active = false;
+            close(s->sockfd);
             printf("* %s has left the chat.\n", s->user->name);
             break;
         default:

@@ -23,7 +23,7 @@ int setup_connecting_socket(char *host, char *port)
     int status;
     if ((status = getaddrinfo(host, port, &hints, &servinfo)) != 0) {
         fprintf(stderr, "getaddrinfo: %s\n", gai_strerror(status));
-        return 1;
+        return -1;
     }
  
     // loop through all the results and connect to the first we can
@@ -45,7 +45,7 @@ int setup_connecting_socket(char *host, char *port)
 
     if (p == NULL) {
         fprintf(stderr, "client: failed to connect\n");
-        return 2;
+        return -1;
     }
 
     char s[INET6_ADDRSTRLEN];
@@ -57,6 +57,15 @@ int setup_connecting_socket(char *host, char *port)
     return sockfd;
 }
 
+void send_quit_msg(int sockfd)
+{
+    Message msg;
+    memset(&msg, 0, sizeof msg);
+    msg.type = CLIENT_QUIT;
+    strcpy(msg.target.name, "ClientUser");
+    net_send_msg(sockfd, &msg);
+}
+
 int main(int argc, char *argv[])
 {
     if (argc != 3) {
@@ -64,6 +73,10 @@ int main(int argc, char *argv[])
         exit(1);
     }
     int sockfd = setup_connecting_socket(argv[1], argv[2]);
+    if (sockfd == -1) {
+        printf("main: setup_connecting_socket failed\n");
+        exit(1);
+    }
 
     Message msg;
     net_recv_msg(sockfd, &msg);
@@ -80,15 +93,13 @@ int main(int argc, char *argv[])
     while (1) {
         printf("Message: ");
         char buf[MAXMSGLEN];
-        fgets(buf, MAXMSGLEN, stdin);
+        if (fgets(buf, MAXMSGLEN, stdin) == NULL) {
+            send_quit_msg(sockfd);
+            break;
+        }
         buf[strcspn(buf, "\n")] = '\0';
         if (strcmp(buf, "/exit") == 0) {
-            Message msg;
-            memset(&msg, 0, sizeof msg);
-            msg.type = CLIENT_QUIT;
-            strcpy(msg.target.name, "ClientUser");
-            strcpy(msg.data, buf);
-            net_send_msg(sockfd, &msg);
+            send_quit_msg(sockfd);
             break;
         }
 
