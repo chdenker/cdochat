@@ -7,11 +7,65 @@
 #define MAXMSGLEN   255
 #define MSGSIZE     (MAXMSGLEN + 1)
 
-#define MAXPORTLEN 6
-#define BACKLOG 10  // how many pending connections queue will hold
+#define MAXPORTLEN   6
+#define BACKLOG     10  // how many pending connections queue will hold
 
 #include <sys/socket.h>
 #include <syslog.h>
+
+// Linked list implementation
+
+typedef struct list_element {
+    struct list_element *next;
+    struct list_element *prev;
+} ListElement;
+
+#define LIST_ELEMENT_INIT(name) { &(name), &(name) }
+
+void list_element_init(ListElement *elem);
+
+// Adds elem_new directly after elem
+// Note: There's no first or last element, any element will do as the "elem"
+void list_insert_after(ListElement *elem_new, ListElement *elem);
+
+// Add elem_new to the end of the list (adds elem_new immediately *before* elem)
+void list_insert_tail(ListElement *elem_new, ListElement *elem);
+
+void list_remove(ListElement *elem);
+
+inline int list_empty(const ListElement *head)
+{
+	return head->next == head;
+}
+
+// For debugging purposes
+void list_print(ListElement *head);
+
+// Iterate over linked list
+//
+// iter (ListElement *) -- used as an iterator
+// head (ListElement *) -- the head of the list
+#define list_for_each(iter, head) \
+    for (iter = (head)->next; iter != (head); iter = iter->next)
+
+// Assuming "member" is a contained in a struct, then
+// container_of will return a pointer to the containing struct.
+//
+// ptr              -- the pointer to the member
+// type             -- the type of the containing struct
+// member (string)  -- the name of the member within the struct
+#define container_of(ptr, type, member) \
+    ((type *) (((char *) ptr) - offsetof(type, member)))
+
+// Get the containing struct of the list entry
+//
+// ptr (ListElement *)  -- the pointer to the list element
+// type                 -- the type of the containing struct
+// member (string)      -- the name of the list member within the struct
+#define list_entry(ptr, type, member)   \
+    container_of(ptr, type, member)
+
+// Protocol definitions
 
 typedef enum msg_type {
     SERVER_INFO,

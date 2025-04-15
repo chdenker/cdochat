@@ -4,6 +4,62 @@
 #include <stdio.h>
 #include <sys/socket.h>
 
+void list_element_init(ListElement *elem)
+{
+    elem->next = elem;
+    elem->prev = elem;
+}
+
+void list_insert_after(ListElement *elem_new, ListElement *elem)
+{
+    ListElement *prev = elem;
+    ListElement *next = elem->next;
+
+    next->prev = elem_new;
+    elem_new->next = next;
+    elem_new->prev = prev;
+    prev->next = elem_new;
+}
+
+void list_insert_tail(ListElement *elem_new, ListElement *elem)
+{
+    ListElement *prev = elem->prev;
+    ListElement *next = elem;
+
+    next->prev = elem_new;
+    elem_new->next = next;
+    elem_new->prev = prev;
+    prev->next = elem_new;
+}
+
+void list_remove(ListElement *elem)
+{
+    ListElement *prev = elem->prev;
+    ListElement *next = elem->next;
+
+    next->prev = prev;
+    prev->next = next;
+}
+
+void list_print(ListElement *head)
+{
+    // Print head
+    printf("this: %p\n", head);
+    printf("next: %p\n", head->next);
+    printf("prev: %p\n", head->prev);
+    printf("(head)\n");
+
+    size_t node_count = 1;
+    ListElement *it;
+    list_for_each(it, head) {
+        printf("this: %p\n", it);
+        printf("next: %p\n", it->next);
+        printf("prev: %p\n", it->prev);
+        printf("(node %zu)\n", node_count);
+        node_count++;
+    }
+}
+
 void * net_get_in_addr(struct sockaddr *sa)
 {
     if (sa->sa_family == AF_INET) {
