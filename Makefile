@@ -4,6 +4,9 @@ LDFLAGS = -pthread
 
 all: server client
 
+debug: CFLAGS = -Wall -Wextra -O0 -D_POSIX_C_SOURCE=200809L -ggdb
+debug: all
+
 server: server.c common.c
 	$(CC) $(CFLAGS) server.c common.c -o server $(LDFLAGS)
 
