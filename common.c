@@ -50,8 +50,7 @@ void list_print(ListElement *head)
     printf("(head)\n");
 
     size_t node_count = 1;
-    ListElement *it;
-    list_for_each(it, head) {
+    for (ListElement *it = head->next; it != head; it = it->next) {
         printf("this: %p\n", it);
         printf("next: %p\n", it->next);
         printf("prev: %p\n", it->prev);

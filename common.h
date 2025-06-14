@@ -41,13 +41,6 @@ inline int list_empty(const ListElement *head)
 // For debugging purposes
 void list_print(ListElement *head);
 
-// Iterate over linked list
-//
-// iter (ListElement *) -- used as an iterator
-// head (ListElement *) -- the head of the list
-#define list_for_each(iter, head) \
-    for (iter = (head)->next; iter != (head); iter = iter->next)
-
 // Assuming "member" is a contained in a struct, then
 // container_of will return a pointer to the containing struct.
 //
@@ -56,14 +49,6 @@ void list_print(ListElement *head);
 // member (string)  -- the name of the member within the struct
 #define container_of(ptr, type, member) \
     ((type *) (((char *) ptr) - offsetof(type, member)))
-
-// Get the containing struct of the list entry
-//
-// ptr (ListElement *)  -- the pointer to the list element
-// type                 -- the type of the containing struct
-// member (string)      -- the name of the list member within the struct
-#define list_entry(ptr, type, member)   \
-    container_of(ptr, type, member)
 
 // Protocol definitions
 
