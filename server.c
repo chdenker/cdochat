@@ -22,13 +22,55 @@
 #include <unistd.h>
 
 #define MAXUSERS 10
+#define SESSION_CLEANER_INTERVAL 5  // seconds
+
+typedef ListElement SessionListElement;
 
 typedef struct session {
+    SessionListElement list;
     User *user;
     int sockfd;
     pthread_t thrd;
+    pthread_mutex_t mtx;
     bool active;
 } Session;
+
+typedef ListElement UserNodeListElement;
+
+typedef struct {
+    UserNodeListElement list;
+    User user;
+} UserNode;
+
+typedef struct user_session_store {
+    UserNodeListElement user_list;
+    size_t user_cnt;
+    SessionListElement session_list;
+} UserSessionStore;
+
+bool session_is_active(Session *s)
+{
+    pthread_mutex_lock(&s->mtx);
+    bool active = s->active;
+    pthread_mutex_unlock(&s->mtx);
+    return active;
+}
+
+void session_activate(Session *s)
+{
+    pthread_mutex_lock(&s->mtx);
+    s->active = true;
+    pthread_mutex_unlock(&s->mtx);
+    log_debug("s->active == true");
+}
+
+void session_deactivate(Session *s)
+{
+    pthread_mutex_lock(&s->mtx);
+    s->active = false;
+    pthread_mutex_unlock(&s->mtx);
+    log_debug("s->active == false");
+}
 
 struct addrinfo * create_server_info(char *port)
 {
@@ -66,8 +108,7 @@ int setup_listening_socket(char *port)
         }
 
         // loose the "Address already in use" error message
-        int yes = 1;
-        if (setsockopt(sockfd, SOL_SOCKET, SO_REUSEADDR, &yes, sizeof (int)) == -1) {
+        if (setsockopt(sockfd, SOL_SOCKET, SO_REUSEADDR, &(int){1}, sizeof (int)) == -1) {
             perror("setsockopt");
             exit(-1);
         }
@@ -120,6 +161,7 @@ int setup_listening_socket(char *port)
 
 int accept_connection(int sockfd)
 {
+    log_debug("entry, sockfd = %d\n", sockfd);
     struct sockaddr_storage their_addr;
     socklen_t sin_size = sizeof their_addr;
     int newfd = accept(sockfd, (struct sockaddr *) &their_addr, &sin_size);
@@ -130,7 +172,8 @@ int accept_connection(int sockfd)
 
     char s[INET6_ADDRSTRLEN];
     inet_ntop(their_addr.ss_family, net_get_in_addr((struct sockaddr *) &their_addr), s, sizeof s);
-    printf("server: got connection from %s\n", s);
+    log_debug("got connection from %s\n", s);
+    log_debug("exit, newfd = %d\n", newfd);
     return newfd;
 }
 
@@ -150,6 +193,8 @@ int send_err_msg(int user_socket, const char *err_str)
 // Ensure that username is valid (only allowed characters, null-terminated and not too long)
 bool username_valid(int user_socket, const char *user_name)
 {
+    log_debug("entry, user_socket = %d, user_name = '%s'\n", user_socket, user_name);
+
     bool name_valid = false;
     for (size_t i = 0; i <= NAMESIZE; i++) {
         int c = user_name[i];
@@ -179,6 +224,8 @@ bool username_valid(int user_socket, const char *user_name)
             return false;
         }
     }
+
+    log_debug("exit, name_valid = %d\n", name_valid);
     return name_valid;
 }
 
@@ -206,6 +253,8 @@ int request_user_info(int user_socket, User *user)
     
     memcpy(user->name, reply.data, NAMESIZE);
 
+    log_debug("exit, user->name = %s\n", user->name);
+
     return 0;
 }
 
@@ -214,17 +263,19 @@ void deny_user(int user_socket)
     Message msg = { .type = SERVER_DENY, .target = { "" }, .data = { 0 } };
     strcpy(msg.data, "Channel is full");
     net_send_msg(user_socket, &msg);
-    printf("%s: Denied user\n", __FUNCTION__);
+    log_debug("denied user\n");
 }
 
 void * handle_user(void *args)
 {
     Session *s = (Session *) args;
-    while (s->active) {
+    log_debug("handle_user: entry, { s->user.name = %s, s->sockfd = %d, s->thrd = %ld, s->active = %d }\n",
+                s->user->name, s->sockfd, s->thrd, s->active);
+    while (session_is_active(s)) {
         // Check for incoming messages from user
         Message msg;
         if (net_recv_msg(s->sockfd, &msg) <= 0) {
-            s->active = false;
+            session_deactivate(s);
             close(s->sockfd);
             log_debug("net_recv_msg has failed. Session set to inactive.");
             break;
@@ -238,7 +289,7 @@ void * handle_user(void *args)
             net_send_msg(s->sockfd, &msg);
             break;
         case CLIENT_QUIT:
-            s->active = false;
+            session_deactivate(s);
             close(s->sockfd);
             printf("* %s has left the chat.\n", s->user->name);
             break;
@@ -249,34 +300,103 @@ void * handle_user(void *args)
     return NULL;
 }
 
-void start_session(Session *s, User *user, int user_socket)
+void start_session(SessionListElement *list, Session *s, User *user, int user_socket)
 {
+    log_debug("entry, list = %p, s = %p, user->name = %s, user_socket = %d\n", list, s, user->name, user_socket);
+    list_element_init(&s->list);
+    list_insert_after(&s->list, list);
+    pthread_mutex_init(&s->mtx, NULL);
     s->user = user;
     s->sockfd = user_socket;
-    s->active = true;
+    session_activate(s);
     pthread_create(&s->thrd, NULL, handle_user, s);
     log_debug("{s->user.name = %s, s->sockfd = %d}\n", s->user->name, s->sockfd);
+    log_debug("exit\n");
 }
 
-void broadcast(Session *sessions, size_t session_count, const char *s)
+void broadcast(SessionListElement *session_list, const char *s)
 {
     Message msg;
     msg.type = SERVER_MSG;
     strncpy(msg.data, s, MSGSIZE);
     msg.data[MSGSIZE - 1] = '\0'; // defensive programming...
-    for (size_t i = 0; i < session_count; i++) {
-        char *target_name = sessions[i].user->name;
+
+    for (SessionListElement *it = session_list->next; it != session_list; it = it->next) {
+        Session *session = container_of(it, Session, list);
+        if (!session_is_active(session)) {
+            continue;
+        }
+        char *target_name = session->user->name;
         memset(msg.target.name, 0, NAMESIZE);
         strncpy(msg.target.name, target_name, NAMESIZE);
         msg.target.name[NAMESIZE - 1] = '\0';
-        if (net_send_msg(sessions[i].sockfd, &msg) != 0) {
+        if (net_send_msg(session->sockfd, &msg) != 0) {
             log_error("net_send_msg has failed\n");
         }
     }
 }
 
+void delete_user(char *user_name, UserNodeListElement *user_list)
+{
+    log_debug("entry, user_name = %s, user_list = %p\n", user_name, user_list);
+    // Remove inactive user from user node list
+    for (UserNodeListElement *user_it = user_list->next; user_it != user_list; user_it = user_it->next) {
+        UserNodeListElement *tmp = user_it->next;
+        UserNode *user_node = container_of(user_it, UserNode, list);
+        if (strcmp(user_node->user.name, user_name) == 0) {
+            log_debug("deleting user \"%s\" from user node list", user_name);
+            list_remove(user_it);
+            free(user_node);
+            user_it = tmp;
+        }
+    }
+    log_debug("exit\n");
+}
+
+void cleanup_sessions(UserSessionStore *usstore)
+{
+    SessionListElement *sess_list = &usstore->session_list;
+    UserNodeListElement *user_list = &usstore->user_list;
+    size_t *user_cnt = &usstore->user_cnt;
+
+    log_debug("entry, sess_list = %p, user_list = %p, user_cnt = %zu\n", sess_list, user_list, *user_cnt);
+
+    // Cleanup inactive users and sessions
+    for (SessionListElement *sess_it = sess_list->next; sess_it != sess_list; sess_it = sess_it->next) {
+        SessionListElement *tmp = sess_it->next;
+        Session *session = container_of(sess_it, Session, list);
+        log_debug("session->active = %d\n", session->active);
+        if (!session_is_active(session)) {
+            // Remove inactive user from user node list
+            delete_user(session->user->name, user_list);
+            (*user_cnt)--;
+
+            // Remove inactive session from session list
+            log_debug("deleting inactive session");
+            pthread_mutex_destroy(&session->mtx);
+            list_remove(sess_it);
+            free(session);
+            sess_it = tmp;
+        }
+    }
+    log_debug("exit\n");
+}
+
+void *session_cleaner_proc(void *args)
+{
+    UserSessionStore *usstore = (UserSessionStore *) args;
+    while (true) {
+        log_debug("active\n");
+        cleanup_sessions(usstore);
+        sleep(SESSION_CLEANER_INTERVAL);
+    }
+    return NULL;
+}
+
 int main(int argc, char *argv[])
 {
+    log_warning("starting server...\n");
+
     if (argc != 2) {
         fprintf(stderr, "usage: server port\n");
         exit(1);
@@ -289,30 +409,41 @@ int main(int argc, char *argv[])
 
     printf("server: wait for connections...\n");
 
-    User users[MAXUSERS];
-    size_t user_cnt = 0;
-    Session sessions[MAXUSERS];
+    UserSessionStore usstore = {
+        .user_list = LIST_ELEMENT_INIT(usstore.user_list),
+        .user_cnt = 0,
+        .session_list = LIST_ELEMENT_INIT(usstore.session_list)
+    };
 
-    while (1) {
+    pthread_t session_cleaner_thrd;
+    pthread_create(&session_cleaner_thrd, NULL, session_cleaner_proc, &usstore);
+
+    while (true) {
         int newfd = accept_connection(sockfd);
         if (newfd == -1) { 
             continue;
         }
 
-        if (user_cnt >= MAXUSERS) {
+        if (usstore.user_cnt >= MAXUSERS) {
+            log_debug("usstore.user_cnt (%zu) >= MAXUSERS (%d)\n", usstore.user_cnt, MAXUSERS);
             deny_user(newfd);
+            log_debug("closing socket newfd = %d\n", newfd);
             close(newfd);
+            continue;
         }
 
-        User *new_usr = &users[user_cnt];
-        request_user_info(newfd, new_usr);
-        Session *new_session = &sessions[user_cnt];
-        start_session(new_session, new_usr, newfd);
-        user_cnt++;
+        UserNode *new_usr = malloc(sizeof *new_usr);
+        list_element_init(&new_usr->list);
+        list_insert_after(&new_usr->list, &usstore.user_list);
+        request_user_info(newfd, &new_usr->user);
+        usstore.user_cnt++;
+
+        Session *new_session = malloc(sizeof *new_session);
+        start_session(&usstore.session_list, new_session, &new_usr->user, newfd);
         char user_joined_msg[100];
-        sprintf(user_joined_msg, "* %s has joined the chat.", new_usr->name);
+        sprintf(user_joined_msg, "* %s has joined the chat.", new_usr->user.name);
         printf("%s\n", user_joined_msg);
-        broadcast(sessions, user_cnt, user_joined_msg);
+        broadcast(&usstore.session_list, user_joined_msg);
     }
 
     close(sockfd);
