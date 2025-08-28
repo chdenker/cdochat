@@ -11,6 +11,7 @@
 #include <netdb.h>
 #include <netinet/in.h>
 #include <pthread.h>
+#include <signal.h>
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdio.h>
@@ -22,7 +23,7 @@
 #include <unistd.h>
 
 #define MAXUSERS 10
-#define SESSION_CLEANER_INTERVAL 5  // seconds
+#define SESSION_CLEANER_INTERVAL 2  // seconds
 
 typedef ListElement SessionListElement;
 
@@ -42,11 +43,23 @@ typedef struct {
     User user;
 } UserNode;
 
-typedef struct user_session_store {
+typedef struct server_data {
     UserNodeListElement user_list;
-    size_t user_cnt;
-    SessionListElement session_list;
-} UserSessionStore;
+    size_t user_cnt;    // TODO: Encapsulate this with a mutex
+    SessionListElement sess_list;
+    size_t sess_cnt;
+    bool active;    // TODO: Encapsulate this with a mutex --> Do a ServerData-wide mutex
+} ServerData;
+
+static pthread_t session_cleaner_thrd;
+
+static ServerData svd = {
+    .user_list = LIST_ELEMENT_INIT(svd.user_list),
+    .user_cnt = 0,
+    .sess_list = LIST_ELEMENT_INIT(svd.sess_list),
+    .sess_cnt = 0,
+    .active = false,
+};
 
 bool session_is_active(Session *s)
 {
@@ -136,28 +149,6 @@ int setup_listening_socket(char *port)
 
     return sockfd;
 }
-
-// void sigchld_handler(int s)
-// {
-//     // waitpid() might overwrite errno, so we save it and restore it
-//     int saved_errno = errno;
-
-//     while (waitpid(-1, NULL, WNOHANG) > 0);
-
-//     errno = saved_errno;
-// }
-
-// void setup_signal_handling()
-// {
-//     struct sigaction sa;
-//     sa.sa_handler = sigchld_handler;    // reap all dead processes
-//     sigemptyset(&sa.sa_mask);
-//     sa.sa_flags = SA_RESTART;
-//     if (sigaction(SIGCHLD, &sa, NULL) == -1) {
-//         perror("sigaction");
-//         exit(1);
-//     }
-// }
 
 int accept_connection(int sockfd)
 {
@@ -250,7 +241,7 @@ int request_user_info(int user_socket, User *user)
         log_error("username invalid");
         return -1;
     }
-    
+
     memcpy(user->name, reply.data, NAMESIZE);
 
     log_debug("exit, user->name = %s\n", user->name);
@@ -353,11 +344,11 @@ void delete_user(char *user_name, UserNodeListElement *user_list)
     log_debug("exit\n");
 }
 
-void cleanup_sessions(UserSessionStore *usstore)
+void cleanup_sessions(ServerData *svd)
 {
-    SessionListElement *sess_list = &usstore->session_list;
-    UserNodeListElement *user_list = &usstore->user_list;
-    size_t *user_cnt = &usstore->user_cnt;
+    SessionListElement *sess_list = &svd->sess_list;
+    UserNodeListElement *user_list = &svd->user_list;
+    size_t *user_cnt = &svd->user_cnt;
 
     log_debug("entry, sess_list = %p, user_list = %p, user_cnt = %zu\n", sess_list, user_list, *user_cnt);
 
@@ -373,8 +364,12 @@ void cleanup_sessions(UserSessionStore *usstore)
 
             // Remove inactive session from session list
             log_debug("deleting inactive session");
+            shutdown(session->sockfd, SHUT_RDWR);
+            close(session->sockfd);
+            pthread_join(session->thrd, NULL);
             pthread_mutex_destroy(&session->mtx);
             list_remove(sess_it);
+
             free(session);
             sess_it = tmp;
         }
@@ -384,13 +379,57 @@ void cleanup_sessions(UserSessionStore *usstore)
 
 void *session_cleaner_proc(void *args)
 {
-    UserSessionStore *usstore = (UserSessionStore *) args;
-    while (true) {
+    ServerData *svd = (ServerData *) args;
+    while (svd->active || svd->sess_cnt > 0) {
         log_debug("active\n");
-        cleanup_sessions(usstore);
         sleep(SESSION_CLEANER_INTERVAL);
+        cleanup_sessions(svd);
     }
     return NULL;
+}
+
+void stop_server(SessionListElement *sess_list)
+{
+    log_debug("sess_list = %p\n", sess_list);
+    broadcast(sess_list, "* Server is shutting down.");
+
+    svd.active = false;
+
+    for (SessionListElement *it = sess_list->next; it != sess_list; it = it->next) {
+        Session *s = container_of(it, Session, list);
+        session_deactivate(s);
+    }
+
+    log_debug("deactivated all sessions\n");
+
+    pthread_join(session_cleaner_thrd, NULL);
+
+    log_debug("session_cleaner_thrd has stopped\n");
+    log_debug("exit\n");
+}
+
+void terminate(int signo)
+{
+    printf("terminate called\n");
+    log_debug("Received signo(%d)\n", signo);
+    stop_server(&svd.sess_list);
+    exit(0);
+}
+
+void setup_signal_handling(void)
+{
+    struct sigaction sa;
+    sa.sa_handler = terminate;
+    sigemptyset(&sa.sa_mask);
+    sa.sa_flags = 0;
+    if (sigaction(SIGTERM, &sa, NULL) == -1) {
+        perror("sigaction");
+        exit(1);
+    }
+    if (sigaction(SIGINT, &sa, NULL) == -1) {
+        perror("sigaction");
+        exit(1);
+    }
 }
 
 int main(int argc, char *argv[])
@@ -404,19 +443,13 @@ int main(int argc, char *argv[])
 
     int sockfd = setup_listening_socket(argv[1]);
 
-    // TODO: Add SIGTERM handler...
-    // setup_signal_handling();
+    svd.active = true;
 
     printf("server: wait for connections...\n");
-
-    UserSessionStore usstore = {
-        .user_list = LIST_ELEMENT_INIT(usstore.user_list),
-        .user_cnt = 0,
-        .session_list = LIST_ELEMENT_INIT(usstore.session_list)
-    };
-
-    pthread_t session_cleaner_thrd;
-    pthread_create(&session_cleaner_thrd, NULL, session_cleaner_proc, &usstore);
+    
+    pthread_create(&session_cleaner_thrd, NULL, session_cleaner_proc, &svd);
+    
+    setup_signal_handling();
 
     while (true) {
         int newfd = accept_connection(sockfd);
@@ -424,8 +457,8 @@ int main(int argc, char *argv[])
             continue;
         }
 
-        if (usstore.user_cnt >= MAXUSERS) {
-            log_debug("usstore.user_cnt (%zu) >= MAXUSERS (%d)\n", usstore.user_cnt, MAXUSERS);
+        if (svd.user_cnt >= MAXUSERS) {
+            log_debug("svd.user_cnt (%zu) >= MAXUSERS (%d)\n", svd.user_cnt, MAXUSERS);
             deny_user(newfd);
             log_debug("closing socket newfd = %d\n", newfd);
             close(newfd);
@@ -434,19 +467,19 @@ int main(int argc, char *argv[])
 
         UserNode *new_usr = malloc(sizeof *new_usr);
         list_element_init(&new_usr->list);
-        list_insert_after(&new_usr->list, &usstore.user_list);
+        list_insert_after(&new_usr->list, &svd.user_list);
         request_user_info(newfd, &new_usr->user);
-        usstore.user_cnt++;
+        svd.user_cnt++;
 
         Session *new_session = malloc(sizeof *new_session);
-        start_session(&usstore.session_list, new_session, &new_usr->user, newfd);
+        start_session(&svd.sess_list, new_session, &new_usr->user, newfd);
         char user_joined_msg[100];
         sprintf(user_joined_msg, "* %s has joined the chat.", new_usr->user.name);
         printf("%s\n", user_joined_msg);
-        broadcast(&usstore.session_list, user_joined_msg);
+        broadcast(&svd.sess_list, user_joined_msg);
     }
 
-    close(sockfd);
+    stop_server(&svd.sess_list);
 
     return 0;
 }
