@@ -186,29 +186,25 @@ bool username_valid(int user_socket, const char *user_name)
 {
     log_debug("entry, user_socket = %d, user_name = '%s'\n", user_socket, user_name);
 
-    bool name_valid = false;
     for (size_t i = 0; i <= NAMESIZE; i++) {
         int c = user_name[i];
         if (c == '\0') {
             if (i == 0) {
-                name_valid = false;
                 char err_str[] = "Username must not be empty";
                 send_err_msg(user_socket, err_str);
                 log_error("username is empty");
                 return false;
             }
-            name_valid = true;
-            break;
+            log_debug("exit\n");
+            return true;
         }
         if (!isalnum(c) && c != '-' && c != '_' && c != '@') {
-            name_valid = false;
             char err_str[] = "Username invalid. Must contain only alphanumerical characters or the symbols \"-\", \"_\" or \"@\".";
             send_err_msg(user_socket, err_str);
             log_error("username contains invalid characters");
             return false;
         }
         if (i == NAMESIZE) {
-            name_valid = false;
             char err_str[100];
             sprintf(err_str, "Username is too long (must be at most %d characters long)", MAXNAMELEN);
             send_err_msg(user_socket, err_str);
@@ -216,8 +212,8 @@ bool username_valid(int user_socket, const char *user_name)
         }
     }
 
-    log_debug("exit, name_valid = %d\n", name_valid);
-    return name_valid;
+    log_debug("exit\n");
+    return true;
 }
 
 int request_user_info(int user_socket, User *user)
