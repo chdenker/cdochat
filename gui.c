@@ -1,0 +1,93 @@
+#include "gui.h"
+
+#include <string.h>
+
+// Callback for the Send button
+static void gui_cb_on_send_clicked(GtkButton *button, gpointer user_data) {
+    GtkEditable *editable = GTK_EDITABLE(user_data);
+    gchar *text = gtk_editable_get_text(editable);
+    if (text && *text) {
+        char *msg_text = strdup(text);
+        cl_pres.gui_ops.send_msg(msg_text);
+        gtk_editable_set_text(editable, "");
+    }
+    // g_free(text);    // TODO: Does this leak memory if not free'd?
+}
+
+static void gui_cb_on_entry_activate(GtkEntry *entry, gpointer user_data) {
+    // Simulate clicking the Send button by calling the same callback
+    gui_cb_on_send_clicked(NULL, user_data);
+}
+
+static void gui_activate(GtkApplication *app, gpointer user_data) {
+    // Main window
+    GtkWidget *window = gtk_application_window_new(app);
+    gtk_window_set_title(GTK_WINDOW(window), "PrimitiveChat");
+    gtk_window_set_default_size(GTK_WINDOW(window), 600, 400);
+
+    // Main horizontal box: left (chat), right (users)
+    GtkWidget *main_box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
+    gtk_window_set_child(GTK_WINDOW(window), main_box);
+
+    // Left: vertical box for chat display and input
+    GtkWidget *chat_vbox = gtk_box_new(GTK_ORIENTATION_VERTICAL, 5);
+    gtk_box_append(GTK_BOX(main_box), chat_vbox);
+
+    // Chat display (GtkTextView, non-editable, scrollable)
+    GtkWidget *scrolled = gtk_scrolled_window_new();
+    gtk_widget_set_vexpand(scrolled, TRUE);
+    gtk_widget_set_hexpand(scrolled, TRUE);
+    gtk_box_append(GTK_BOX(chat_vbox), scrolled);
+
+    GtkWidget *chat_view = gtk_text_view_new();
+    gtk_text_view_set_editable(GTK_TEXT_VIEW(chat_view), FALSE);
+    gtk_text_view_set_cursor_visible(GTK_TEXT_VIEW(chat_view), FALSE);
+    gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(scrolled), chat_view);
+
+    // Chat input area (horizontal box)
+    GtkWidget *input_hbox = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 5);
+    gtk_box_append(GTK_BOX(chat_vbox), input_hbox);
+
+    // Entry for chat message (bottom left & center)
+    GtkWidget *chat_entry = gtk_entry_new();
+    gtk_widget_set_hexpand(chat_entry, TRUE);
+    gtk_box_append(GTK_BOX(input_hbox), chat_entry);
+
+    // Send button (bottom right)
+    GtkWidget *send_button = gtk_button_new_with_label("Send");
+    gtk_box_append(GTK_BOX(input_hbox), send_button);
+
+    // Connect send button
+    g_signal_connect(send_button, "clicked", G_CALLBACK(gui_cb_on_send_clicked), chat_entry);
+
+    // Connect Enter key in entry to send callback
+    g_signal_connect(chat_entry, "activate", G_CALLBACK(gui_cb_on_entry_activate), chat_entry);
+
+    // Right: user list (vertical box)
+    GtkWidget *user_vbox = gtk_box_new(GTK_ORIENTATION_VERTICAL, 5);
+    gtk_widget_set_size_request(user_vbox, 150, -1); // Fixed width for user list
+    gtk_box_append(GTK_BOX(main_box), user_vbox);
+
+    GtkWidget *user_label = gtk_label_new("Users");
+    gtk_box_append(GTK_BOX(user_vbox), user_label);
+
+    GtkWidget *user_list = gtk_list_box_new();
+    gtk_box_append(GTK_BOX(user_vbox), user_list);
+
+    // Example users
+    gtk_list_box_append(GTK_LIST_BOX(user_list), gtk_label_new("alice"));
+    gtk_list_box_append(GTK_LIST_BOX(user_list), gtk_label_new("bob"));
+    gtk_list_box_append(GTK_LIST_BOX(user_list), gtk_label_new("carol"));
+
+    gtk_window_present(GTK_WINDOW(window));
+}
+
+void gui_init(int *argc, char ***argv) {
+    GtkApplication *app;
+    int status;
+
+    app = gtk_application_new("de.chrisden.PrimitiveChat", G_APPLICATION_DEFAULT_FLAGS);
+    g_signal_connect(app, "activate", G_CALLBACK(gui_activate), NULL);
+    status = g_application_run(G_APPLICATION(app), *argc, *argv);
+    g_object_unref(app);
+}

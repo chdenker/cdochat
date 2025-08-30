@@ -1,5 +1,6 @@
 // PrimitiveChat client code
 #include "common.h"
+#include "gui.h"
 
 #include <arpa/inet.h>
 #include <netinet/in.h>
@@ -10,6 +11,11 @@
 #include <sys/socket.h>
 #include <sys/types.h>
 #include <unistd.h>
+
+typedef struct client_data {
+    int sockfd;
+    char name[NAMESIZE];
+} ClientData;
 
 int setup_connecting_socket(char *host, char *port)
 {
@@ -66,10 +72,34 @@ void send_quit_msg(int sockfd)
     net_send_msg(sockfd, &msg);
 }
 
+void send_msg(char *msg)
+{
+    ClientData *cld = (ClientData *) cl_pres.client_data;
+    Message m;
+
+    printf("send_msg: msg = %s\n", msg);
+    m.type = CLIENT_MSG;
+    strcpy(m.target.name, cld->name);
+    strncpy(m.data, msg, MSGSIZE);
+    m.data[MSGSIZE - 1] = '\0'; // defensive programming...
+    net_send_msg(cld->sockfd, &m);
+    free(msg);
+}
+
+ClientPresenter cl_pres = {
+    .gui_ops = {
+        .display_msg = NULL,
+        .send_msg = send_msg,
+        .add_user = NULL,
+        .remove_user = NULL
+    },
+    .client_data = NULL
+};
+
 int main(int argc, char *argv[])
 {
-    if (argc != 3) {
-        fprintf(stderr, "usage: client HOSTNAME PORT\n");
+    if (argc != 4) {
+        fprintf(stderr, "usage: client HOSTNAME PORT USERNAME\n");
         exit(1);
     }
     int sockfd = setup_connecting_socket(argv[1], argv[2]);
@@ -78,41 +108,51 @@ int main(int argc, char *argv[])
         exit(1);
     }
 
+    ClientData cld;
+    cld.sockfd = sockfd;
+    strncpy(cld.name, argv[3], NAMESIZE);
+    cld.name[NAMESIZE - 1] = '\0'; // defensive programming...
+
+    cl_pres.client_data = &cld;
+
     Message msg;
     net_recv_msg(sockfd, &msg);
     printf("main: Received message { %d, %s }\n", msg.type, msg.data);
 
     msg.type = CLIENT_INFO;
     memset(msg.data, 0, MAXMSGLEN);
-    strcpy(msg.data, "ClientUser");
+    strcpy(msg.data, argv[3]);
     net_send_msg(sockfd, &msg);
 
     net_recv_msg(sockfd, &msg); // User join message
     printf("%s\n", msg.data);
 
-    while (1) {
-        printf("Message: ");
-        char buf[MAXMSGLEN];
-        if (fgets(buf, MAXMSGLEN, stdin) == NULL) {
-            send_quit_msg(sockfd);
-            break;
-        }
-        buf[strcspn(buf, "\n")] = '\0';
-        if (strcmp(buf, "/exit") == 0) {
-            send_quit_msg(sockfd);
-            break;
-        }
+    argc = 1;
+    gui_init(&argc, &argv);
+    // gui_init();
+    // while (1) {
+    //     printf("Message: ");
+    //     char buf[MAXMSGLEN];
+    //     if (fgets(buf, MAXMSGLEN, stdin) == NULL) {
+    //         send_quit_msg(sockfd);
+    //         break;
+    //     }
+    //     buf[strcspn(buf, "\n")] = '\0';
+    //     if (strcmp(buf, "/exit") == 0) {
+    //         send_quit_msg(sockfd);
+    //         break;
+    //     }
 
-        Message msg;
-        memset(&msg, 0, sizeof msg);
-        msg.type = CLIENT_MSG;
-        strcpy(msg.target.name, "ClientUser");
-        strcpy(msg.data, buf);
-        net_send_msg(sockfd, &msg);
+    //     Message msg;
+    //     memset(&msg, 0, sizeof msg);
+    //     msg.type = CLIENT_MSG;
+    //     strcpy(msg.target.name, "ClientUser");
+    //     strcpy(msg.data, buf);
+    //     net_send_msg(sockfd, &msg);
 
-        net_recv_msg(sockfd, &msg);
-        printf("<%s> %s\n", msg.target.name, msg.data);
-    }
+    //     net_recv_msg(sockfd, &msg);
+    //     printf("<%s> %s\n", msg.target.name, msg.data);
+    // }
 
     close(sockfd);
 

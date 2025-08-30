@@ -2,6 +2,9 @@ CC = gcc
 CFLAGS = -Wall -Wextra -O3 -D_POSIX_C_SOURCE=200809L
 LDFLAGS = -pthread
 
+GTK_CFLAGS = $(shell pkg-config --cflags gtk4)
+GTK_LIBS = $(shell pkg-config --libs gtk4)
+
 all: server client
 
 debug: CFLAGS = -Wall -Wextra -O0 -D_POSIX_C_SOURCE=200809L -ggdb
@@ -11,7 +14,7 @@ server: server.c common.c
 	$(CC) $(CFLAGS) server.c common.c -o server $(LDFLAGS)
 
 client: client.c common.c
-	$(CC) $(CFLAGS) client.c common.c -o client
+	$(CC) $(CFLAGS) client.c gui.c common.c -o client $(GTK_CFLAGS) $(GTK_LIBS)
 
 clean:
 	rm -f server client
