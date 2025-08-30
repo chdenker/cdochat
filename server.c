@@ -45,10 +45,11 @@ typedef struct {
 
 typedef struct server_data {
     UserNodeListElement user_list;
-    size_t user_cnt;    // TODO: Encapsulate this with a mutex
+    size_t user_cnt;
     SessionListElement sess_list;
     size_t sess_cnt;
-    bool active;    // TODO: Encapsulate this with a mutex --> Do a ServerData-wide mutex
+    bool active;
+    pthread_mutex_t mtx;
 } ServerData;
 
 static pthread_t session_cleaner_thrd;
@@ -77,6 +78,45 @@ void session_deactivate(Session *s)
     s->active = false;
     pthread_mutex_unlock(&s->mtx);
     log_debug("s->active == false");
+}
+
+size_t sv_get_user_count(ServerData *svd)
+{
+    pthread_mutex_lock(&svd->mtx);
+    size_t cnt = svd->user_cnt;
+    pthread_mutex_unlock(&svd->mtx);
+    return cnt;
+}
+
+void sv_inc_user_count(ServerData *svd)
+{
+    pthread_mutex_lock(&svd->mtx);
+    svd->user_cnt++;
+    pthread_mutex_unlock(&svd->mtx);
+}
+
+void sv_dec_user_count(ServerData *svd)
+{
+    pthread_mutex_lock(&svd->mtx);
+    svd->user_cnt--;
+    pthread_mutex_unlock(&svd->mtx);
+}
+
+bool sv_is_active(ServerData *svd)
+{
+    bool active;
+    pthread_mutex_lock(&svd->mtx);
+    active = svd->active;
+    pthread_mutex_unlock(&svd->mtx);
+    return active;
+}
+
+void sv_deactivate(ServerData *svd)
+{
+    pthread_mutex_lock(&svd->mtx);
+    svd->active = false;
+    pthread_mutex_unlock(&svd->mtx);
+    log_debug("svd->active == false");
 }
 
 struct addrinfo * create_server_info(char *port)
@@ -210,10 +250,10 @@ bool username_valid(int user_socket, const char *user_name)
     return true;
 }
 
-int request_user_info(int user_socket, User *user)
+int request_user_info(int user_socket, char user_name[NAMESIZE])
 {
     Message msg;
-    log_debug("{user_socket = %d, user = %p}\n", user_socket, user);
+    log_debug("{user_socket = %d}\n", user_socket);
     memset(&msg, 0, sizeof msg);
     msg.type = SERVER_INFO;
     strcpy(msg.data, "Welcome to the server!");
@@ -232,9 +272,9 @@ int request_user_info(int user_socket, User *user)
         return -1;
     }
 
-    memcpy(user->name, reply.data, NAMESIZE);
+    memcpy(user_name, reply.data, NAMESIZE);
 
-    log_debug("exit, user->name = %s\n", user->name);
+    log_debug("exit, user_name = %s\n", user_name);
 
     return 0;
 }
@@ -317,8 +357,24 @@ void broadcast(SessionListElement *session_list, const char *s)
     }
 }
 
-void delete_user(char *user_name, UserNodeListElement *user_list)
+User * sv_add_user(ServerData *svd, const char *user_name)
 {
+    UserNodeListElement *user_list = &svd->user_list;
+    log_debug("entry, user_name = %s, user_list = %p\n", user_name, user_list);
+    UserNode *new_usr = malloc(sizeof *new_usr);
+    list_element_init(&new_usr->list);
+    list_insert_after(&new_usr->list, user_list);
+    strncpy(new_usr->user.name, user_name, NAMESIZE);
+    new_usr->user.name[NAMESIZE - 1] = '\0';
+    sv_inc_user_count(svd);
+    log_debug("added user \"%s\" to user node list", new_usr->user.name);
+    log_debug("exit\n");
+    return &new_usr->user;
+}
+
+void sv_delete_user(ServerData *svd, char *user_name)
+{
+    UserNodeListElement *user_list = &svd->user_list;
     log_debug("entry, user_name = %s, user_list = %p\n", user_name, user_list);
     // Remove inactive user from user node list
     for (UserNodeListElement *user_it = user_list->next; user_it != user_list; user_it = user_it->next) {
@@ -328,6 +384,7 @@ void delete_user(char *user_name, UserNodeListElement *user_list)
             log_debug("deleting user \"%s\" from user node list", user_name);
             list_remove(user_it);
             free(user_node);
+            sv_dec_user_count(svd);
             user_it = tmp;
         }
     }
@@ -338,9 +395,8 @@ void cleanup_sessions(ServerData *svd)
 {
     SessionListElement *sess_list = &svd->sess_list;
     UserNodeListElement *user_list = &svd->user_list;
-    size_t *user_cnt = &svd->user_cnt;
 
-    log_debug("entry, sess_list = %p, user_list = %p, user_cnt = %zu\n", sess_list, user_list, *user_cnt);
+    log_debug("entry, sess_list = %p, user_list = %p, svd->user_cnt = %zu\n", sess_list, user_list, sv_get_user_count(svd));
 
     // Cleanup inactive users and sessions
     for (SessionListElement *sess_it = sess_list->next; sess_it != sess_list; sess_it = sess_it->next) {
@@ -349,8 +405,7 @@ void cleanup_sessions(ServerData *svd)
         log_debug("session->active = %d\n", session->active);
         if (!session_is_active(session)) {
             // Remove inactive user from user node list
-            delete_user(session->user->name, user_list);
-            (*user_cnt)--;
+            sv_delete_user(svd, session->user->name);
 
             // Remove inactive session from session list
             log_debug("deleting inactive session");
@@ -370,7 +425,7 @@ void cleanup_sessions(ServerData *svd)
 void *session_cleaner_proc(void *args)
 {
     ServerData *svd = (ServerData *) args;
-    while (svd->active || svd->sess_cnt > 0) {
+    while (sv_is_active(svd) || svd->sess_cnt > 0) {
         log_debug("active\n");
         sleep(SESSION_CLEANER_INTERVAL);
         cleanup_sessions(svd);
@@ -384,7 +439,7 @@ void stop_server(ServerData *svd)
     log_debug("sess_list = %p\n", sess_list);
     broadcast(sess_list, "* Server is shutting down.");
 
-    svd->active = false;
+    sv_deactivate(svd);
 
     for (SessionListElement *it = sess_list->next; it != sess_list; it = it->next) {
         Session *s = container_of(it, Session, list);
@@ -439,6 +494,7 @@ int main(int argc, char *argv[])
         .sess_list = LIST_ELEMENT_INIT(svd.sess_list),
         .sess_cnt = 0,
         .active = true,
+        .mtx = PTHREAD_MUTEX_INITIALIZER
     };
 
     printf("server: wait for connections...\n");
@@ -457,24 +513,22 @@ int main(int argc, char *argv[])
             continue;
         }
 
-        if (svd.user_cnt >= MAXUSERS) {
-            log_debug("svd.user_cnt (%zu) >= MAXUSERS (%d)\n", svd.user_cnt, MAXUSERS);
+        if (sv_get_user_count(&svd) >= MAXUSERS) {
+            log_debug("svd.user_cnt (%zu) >= MAXUSERS (%d)\n", sv_get_user_count(&svd), MAXUSERS);
             deny_user(newfd);
             log_debug("closing socket newfd = %d\n", newfd);
             close(newfd);
             continue;
         }
 
-        UserNode *new_usr = malloc(sizeof *new_usr);
-        list_element_init(&new_usr->list);
-        list_insert_after(&new_usr->list, &svd.user_list);
-        request_user_info(newfd, &new_usr->user);
-        svd.user_cnt++;
+        char user_name[NAMESIZE] = { 0 };
+        request_user_info(newfd, user_name);
+        User *new_usr = sv_add_user(&svd, user_name);
 
         Session *new_session = malloc(sizeof *new_session);
-        start_session(&svd.sess_list, new_session, &new_usr->user, newfd);
+        start_session(&svd.sess_list, new_session, new_usr, newfd);
         char user_joined_msg[100];
-        sprintf(user_joined_msg, "* %s has joined the chat.", new_usr->user.name);
+        sprintf(user_joined_msg, "* %s has joined the chat.", user_name);
         printf("%s\n", user_joined_msg);
         broadcast(&svd.sess_list, user_joined_msg);
     }
