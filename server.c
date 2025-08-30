@@ -53,13 +53,7 @@ typedef struct server_data {
 
 static pthread_t session_cleaner_thrd;
 
-static ServerData svd = {
-    .user_list = LIST_ELEMENT_INIT(svd.user_list),
-    .user_cnt = 0,
-    .sess_list = LIST_ELEMENT_INIT(svd.sess_list),
-    .sess_cnt = 0,
-    .active = false,
-};
+static bool terminated = false;
 
 bool session_is_active(Session *s)
 {
@@ -384,12 +378,13 @@ void *session_cleaner_proc(void *args)
     return NULL;
 }
 
-void stop_server(SessionListElement *sess_list)
+void stop_server(ServerData *svd)
 {
+    SessionListElement *sess_list = &svd->sess_list;
     log_debug("sess_list = %p\n", sess_list);
     broadcast(sess_list, "* Server is shutting down.");
 
-    svd.active = false;
+    svd->active = false;
 
     for (SessionListElement *it = sess_list->next; it != sess_list; it = it->next) {
         Session *s = container_of(it, Session, list);
@@ -408,8 +403,7 @@ void terminate(int signo)
 {
     printf("terminate called\n");
     log_debug("Received signo(%d)\n", signo);
-    stop_server(&svd.sess_list);
-    exit(0);
+    terminated = true;
 }
 
 void setup_signal_handling(void)
@@ -439,7 +433,13 @@ int main(int argc, char *argv[])
 
     int sockfd = setup_listening_socket(argv[1]);
 
-    svd.active = true;
+    ServerData svd = {
+        .user_list = LIST_ELEMENT_INIT(svd.user_list),
+        .user_cnt = 0,
+        .sess_list = LIST_ELEMENT_INIT(svd.sess_list),
+        .sess_cnt = 0,
+        .active = true,
+    };
 
     printf("server: wait for connections...\n");
     
@@ -448,6 +448,10 @@ int main(int argc, char *argv[])
     setup_signal_handling();
 
     while (true) {
+        if (terminated) {
+            break;
+        }
+
         int newfd = accept_connection(sockfd);
         if (newfd == -1) { 
             continue;
@@ -475,7 +479,7 @@ int main(int argc, char *argv[])
         broadcast(&svd.sess_list, user_joined_msg);
     }
 
-    stop_server(&svd.sess_list);
+    stop_server(&svd);
 
     return 0;
 }
