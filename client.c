@@ -7,6 +7,7 @@
 #include <netdb.h>
 #include <pthread.h>
 #include <semaphore.h>
+#include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -18,6 +19,8 @@ typedef struct client_data {
     int sockfd;
     char name[NAMESIZE];
 } ClientData;
+
+static bool cl_running = false;
 
 int setup_connecting_socket(char *host, char *port)
 {
@@ -106,6 +109,20 @@ void * gui_thrd_proc(void *args)
     return NULL;
 }
 
+void * msg_recv_thrd_proc(void *args)
+{
+    int sockfd = *((int *) args);
+    while (cl_running) {
+        Message msg;
+        // TODO: Make net_recv_msg non-blocking so that this thread can exit.
+        net_recv_msg(sockfd, &msg);
+        if (msg.type == CLIENT_MSG) {
+            cl_pres_display_msg(strdup(msg.target.name), strdup(msg.data));
+        }
+    }
+    return NULL;
+}
+
 int main(int argc, char *argv[])
 {
     if (argc != 4) {
@@ -143,18 +160,23 @@ int main(int argc, char *argv[])
 
     argc = 1;
     GUI_Startup_Params gui_params = {
-        .argc = &argc,
-        .argv = &argv,
+        .argc = argc,
+        .argv = argv,
     };
     sem_init(&gui_params.gui_init_sem, 0, 0);
     pthread_create(&gui_thrd, NULL, gui_thrd_proc, &gui_params);
     sem_wait(&gui_params.gui_init_sem);
     sem_destroy(&gui_params.gui_init_sem);
 
-    cl_pres.gui_ops.add_user(strdup(msg_join.target.name));
-    cl_pres.gui_ops.display_msg(NULL, strdup(msg_welcome.data));
-    cl_pres.gui_ops.display_msg(NULL, strdup(msg_join.data));
-    pthread_join(gui_thrd, NULL);
+    cl_pres_add_user(strdup(msg_join.target.name));
+    cl_pres_display_msg(NULL, strdup(msg_welcome.data));
+    cl_pres_display_msg(NULL, strdup(msg_join.data));
+
+    pthread_t msg_recv_thrd;
+
+    cl_running = true;
+    pthread_create(&msg_recv_thrd, NULL, msg_recv_thrd_proc, &sockfd);
+
     // while (1) {
     //     printf("Message: ");
     //     char buf[MAXMSGLEN];
@@ -178,6 +200,11 @@ int main(int argc, char *argv[])
     //     net_recv_msg(sockfd, &msg);
     //     printf("<%s> %s\n", msg.target.name, msg.data);
     // }
+
+    pthread_join(gui_thrd, NULL);
+    cl_running = false;
+
+    pthread_join(msg_recv_thrd, NULL);
 
     send_quit_msg(sockfd);
     close(sockfd);
