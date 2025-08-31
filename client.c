@@ -11,6 +11,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/select.h>
 #include <sys/socket.h>
 #include <sys/types.h>
 #include <unistd.h>
@@ -114,10 +115,30 @@ void * msg_recv_thrd_proc(void *args)
     int sockfd = *((int *) args);
     while (cl_running) {
         Message msg;
-        // TODO: Make net_recv_msg non-blocking so that this thread can exit.
-        net_recv_msg(sockfd, &msg);
-        if (msg.type == CLIENT_MSG) {
-            cl_pres_display_msg(strdup(msg.target.name), strdup(msg.data));
+        fd_set readfds;
+        struct timeval timeout;
+        int rv;
+
+        FD_ZERO(&readfds);
+        FD_SET(sockfd, &readfds);
+        timeout.tv_sec = 1;
+        timeout.tv_usec = 0;
+
+        rv = select(sockfd + 1, &readfds,  NULL, NULL, &timeout);
+        if (rv == -1) {
+            perror("select");
+            break;
+        } else if (rv == 0) {
+            // timeout
+            continue;
+        } else {
+            if (!FD_ISSET(sockfd, &readfds)) {
+                continue;
+            }
+            net_recv_msg(sockfd, &msg);
+            if (msg.type == CLIENT_MSG) {
+                cl_pres_display_msg(strdup(msg.target.name), strdup(msg.data));
+            }
         }
     }
     return NULL;
