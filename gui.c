@@ -3,8 +3,39 @@
 #include <glib.h>
 #include <string.h>
 
-// Forward declaration for user_list widget
 static GtkWidget *user_list = NULL;
+static GtkWidget *chat_view = NULL;
+
+static void gui_display_msg(const char *username, const char *msg)
+{
+    if (chat_view && msg) {
+        char *line;
+        if (username) {
+            line = g_strdup_printf("<%s> %s\n", username, msg);
+        } else {
+            line = g_strdup_printf("%s\n", msg);
+        }
+
+        // Get the buffer and insert at the end
+        GtkTextBuffer *buffer = gtk_text_view_get_buffer(GTK_TEXT_VIEW(chat_view));
+        GtkTextIter end_iter;
+        gtk_text_buffer_get_end_iter(buffer, &end_iter);
+        gtk_text_buffer_insert(buffer, &end_iter, line, -1);
+
+        g_free(line);   // TODO: necessary?
+    }
+    if (username) {
+        free(username);
+    }
+    free(msg);
+}
+
+// Handler to add a user to the user list
+static void gui_add_user(const char *username) {
+    if (user_list && username) {
+        gtk_list_box_append(GTK_LIST_BOX(user_list), gtk_label_new(username));
+    }
+}
 
 // Callback for the Send button
 static void gui_cb_on_send_clicked(GtkButton *button, gpointer user_data) {
@@ -13,21 +44,18 @@ static void gui_cb_on_send_clicked(GtkButton *button, gpointer user_data) {
     if (text != NULL && *text != '\0') {
         char *msg_text = strdup(text);
         cl_pres.gui_ops.send_msg(msg_text);
+        char *user_name = strdup("somedude");
+        char *msg_text2 = strdup(text);
+        gui_display_msg(user_name, msg_text2);
         gtk_editable_set_text(editable, "");
     }
+
     // g_free(text);    // TODO: Does this leak memory if not free'd?
 }
 
 static void gui_cb_on_entry_activate(GtkEntry *entry, gpointer user_data) {
     // Simulate clicking the Send button by calling the same callback
     gui_cb_on_send_clicked(NULL, user_data);
-}
-
-// Handler to add a user to the user list
-static void gui_add_user(const char *username) {
-    if (user_list && username) {
-        gtk_list_box_append(GTK_LIST_BOX(user_list), gtk_label_new(username));
-    }
 }
 
 static void gui_activate(GtkApplication *app, gpointer user_data) {
@@ -52,7 +80,7 @@ static void gui_activate(GtkApplication *app, gpointer user_data) {
     gtk_widget_set_hexpand(scrolled, TRUE);
     gtk_box_append(GTK_BOX(chat_vbox), scrolled);
 
-    GtkWidget *chat_view = gtk_text_view_new();
+    chat_view = gtk_text_view_new();
     gtk_text_view_set_editable(GTK_TEXT_VIEW(chat_view), FALSE);
     gtk_text_view_set_cursor_visible(GTK_TEXT_VIEW(chat_view), FALSE);
     gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(scrolled), chat_view);
@@ -99,7 +127,7 @@ static void gui_activate(GtkApplication *app, gpointer user_data) {
 }
 
 void gui_init(int *argc, char ***argv, sem_t *gui_init_sem) {
-    // Register the add_user operation
+    cl_pres.gui_ops.display_msg = gui_display_msg;
     cl_pres.gui_ops.add_user = gui_add_user;
     
     GtkApplication *app;

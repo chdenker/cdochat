@@ -90,9 +90,9 @@ void send_msg(char *msg)
 
 ClientPresenter cl_pres = {
     .gui_ops = {
-        .display_msg = NULL,
+        .display_msg = NULL,    // initialized by gui_init()
         .send_msg = send_msg,
-        .add_user = NULL,   // initialized by gui_init()
+        .add_user = NULL,       // initialized by gui_init()
         .remove_user = NULL
     },
     .client_data = NULL
@@ -125,20 +125,22 @@ int main(int argc, char *argv[])
 
     cl_pres.client_data = &cld;
 
-    Message msg;
-    net_recv_msg(sockfd, &msg);
-    printf("main: Received message { %d, %s }\n", msg.type, msg.data);
+    Message msg_welcome;
+    net_recv_msg(sockfd, &msg_welcome);
+    printf("main: Received message { %d, %s }\n", msg_welcome.type, msg_welcome.data);
 
-    msg.type = CLIENT_INFO;
-    memset(msg.data, 0, MAXMSGLEN);
-    strcpy(msg.data, argv[3]);
-    net_send_msg(sockfd, &msg);
+    Message msg_cl_info;
+    msg_cl_info.type = CLIENT_INFO;
+    memset(msg_cl_info.data, 0, MAXMSGLEN);
+    strcpy(msg_cl_info.data, argv[3]);
+    net_send_msg(sockfd, &msg_cl_info);
 
-    net_recv_msg(sockfd, &msg); // User join message
-    printf("%s\n", msg.data);
+    Message msg_join;
+    net_recv_msg(sockfd, &msg_join); // User join message
+    printf("%s\n", msg_join.data);
 
     pthread_t gui_thrd;
-    
+
     argc = 1;
     GUI_Startup_Params gui_params = {
         .argc = &argc,
@@ -149,7 +151,9 @@ int main(int argc, char *argv[])
     sem_wait(&gui_params.gui_init_sem);
     sem_destroy(&gui_params.gui_init_sem);
 
-    cl_pres.gui_ops.add_user("testuser23");
+    cl_pres.gui_ops.add_user(strdup(msg_join.target.name));
+    cl_pres.gui_ops.display_msg(NULL, strdup(msg_welcome.data));
+    cl_pres.gui_ops.display_msg(NULL, strdup(msg_join.data));
     pthread_join(gui_thrd, NULL);
     // while (1) {
     //     printf("Message: ");
@@ -175,6 +179,7 @@ int main(int argc, char *argv[])
     //     printf("<%s> %s\n", msg.target.name, msg.data);
     // }
 
+    send_quit_msg(sockfd);
     close(sockfd);
 
     return 0;
