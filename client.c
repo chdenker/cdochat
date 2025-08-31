@@ -69,13 +69,13 @@ int setup_connecting_socket(char *host, char *port)
     return sockfd;
 }
 
-void send_quit_msg(int sockfd)
+void send_quit_msg(ClientData *cld)
 {
     Message msg;
     memset(&msg, 0, sizeof msg);
     msg.type = CLIENT_QUIT;
-    strcpy(msg.target.name, "ClientUser");
-    net_send_msg(sockfd, &msg);
+    strcpy(msg.target.name, cld->name);
+    net_send_msg(cld->sockfd, &msg);
 }
 
 void send_msg(char *msg)
@@ -227,7 +227,7 @@ int main(int argc, char *argv[])
 
     pthread_join(msg_recv_thrd, NULL);
 
-    send_quit_msg(sockfd);
+    send_quit_msg(&cld);
     close(sockfd);
 
     return 0;
