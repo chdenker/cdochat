@@ -2,6 +2,13 @@
 #define GUI_H
 
 #include <gtk/gtk.h>
+#include <semaphore.h>
+
+typedef struct gui_startup_params {
+    int *argc;
+    char ***argv;
+    sem_t gui_init_sem;
+} GUI_Startup_Params;
 
 typedef struct gui_ops {
     void (*display_msg)(const char *username, const char *msg);
@@ -18,6 +25,6 @@ typedef struct client_presenter {
 extern ClientPresenter cl_pres;
 
 // void gui_init(void);
-void gui_init(int *argc, char ***argv);
+void gui_init(int *argc, char ***argv, sem_t *gui_init_sem);
 
 #endif

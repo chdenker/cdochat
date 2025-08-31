@@ -5,6 +5,8 @@
 #include <arpa/inet.h>
 #include <netinet/in.h>
 #include <netdb.h>
+#include <pthread.h>
+#include <semaphore.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -90,11 +92,19 @@ ClientPresenter cl_pres = {
     .gui_ops = {
         .display_msg = NULL,
         .send_msg = send_msg,
-        .add_user = NULL,
+        .add_user = NULL,   // initialized by gui_init()
         .remove_user = NULL
     },
     .client_data = NULL
 };
+
+void * gui_thrd_proc(void *args)
+{
+    GUI_Startup_Params *params = (GUI_Startup_Params *) args;
+    gui_init(params->argc, params->argv, &params->gui_init_sem);
+    log_debug("exit\n");
+    return NULL;
+}
 
 int main(int argc, char *argv[])
 {
@@ -127,9 +137,20 @@ int main(int argc, char *argv[])
     net_recv_msg(sockfd, &msg); // User join message
     printf("%s\n", msg.data);
 
+    pthread_t gui_thrd;
+    
     argc = 1;
-    gui_init(&argc, &argv);
-    // gui_init();
+    GUI_Startup_Params gui_params = {
+        .argc = &argc,
+        .argv = &argv,
+    };
+    sem_init(&gui_params.gui_init_sem, 0, 0);
+    pthread_create(&gui_thrd, NULL, gui_thrd_proc, &gui_params);
+    sem_wait(&gui_params.gui_init_sem);
+    sem_destroy(&gui_params.gui_init_sem);
+
+    cl_pres.gui_ops.add_user("testuser23");
+    pthread_join(gui_thrd, NULL);
     // while (1) {
     //     printf("Message: ");
     //     char buf[MAXMSGLEN];

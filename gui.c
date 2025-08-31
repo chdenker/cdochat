@@ -1,12 +1,16 @@
 #include "gui.h"
 
+#include <glib.h>
 #include <string.h>
+
+// Forward declaration for user_list widget
+static GtkWidget *user_list = NULL;
 
 // Callback for the Send button
 static void gui_cb_on_send_clicked(GtkButton *button, gpointer user_data) {
     GtkEditable *editable = GTK_EDITABLE(user_data);
     gchar *text = gtk_editable_get_text(editable);
-    if (text && *text) {
+    if (text != NULL && *text != '\0') {
         char *msg_text = strdup(text);
         cl_pres.gui_ops.send_msg(msg_text);
         gtk_editable_set_text(editable, "");
@@ -19,7 +23,16 @@ static void gui_cb_on_entry_activate(GtkEntry *entry, gpointer user_data) {
     gui_cb_on_send_clicked(NULL, user_data);
 }
 
+// Handler to add a user to the user list
+static void gui_add_user(const char *username) {
+    if (user_list && username) {
+        gtk_list_box_append(GTK_LIST_BOX(user_list), gtk_label_new(username));
+    }
+}
+
 static void gui_activate(GtkApplication *app, gpointer user_data) {
+    sem_t *gui_init_sem = (sem_t *) user_data;
+
     // Main window
     GtkWidget *window = gtk_application_window_new(app);
     gtk_window_set_title(GTK_WINDOW(window), "PrimitiveChat");
@@ -71,23 +84,29 @@ static void gui_activate(GtkApplication *app, gpointer user_data) {
     GtkWidget *user_label = gtk_label_new("Users");
     gtk_box_append(GTK_BOX(user_vbox), user_label);
 
-    GtkWidget *user_list = gtk_list_box_new();
+    user_list = gtk_list_box_new();
     gtk_box_append(GTK_BOX(user_vbox), user_list);
 
-    // Example users
-    gtk_list_box_append(GTK_LIST_BOX(user_list), gtk_label_new("alice"));
-    gtk_list_box_append(GTK_LIST_BOX(user_list), gtk_label_new("bob"));
-    gtk_list_box_append(GTK_LIST_BOX(user_list), gtk_label_new("carol"));
+    // Example users (optional, for testing)
+    // gtk_list_box_append(GTK_LIST_BOX(user_list), gtk_label_new("alice"));
+    // gtk_list_box_append(GTK_LIST_BOX(user_list), gtk_label_new("bob"));
+    // gtk_list_box_append(GTK_LIST_BOX(user_list), gtk_label_new("carol"));
 
     gtk_window_present(GTK_WINDOW(window));
+
+    // Signal that GUI ops are registered and GUI is initialized
+    sem_post(gui_init_sem);
 }
 
-void gui_init(int *argc, char ***argv) {
+void gui_init(int *argc, char ***argv, sem_t *gui_init_sem) {
+    // Register the add_user operation
+    cl_pres.gui_ops.add_user = gui_add_user;
+    
     GtkApplication *app;
     int status;
-
+    
     app = gtk_application_new("de.chrisden.PrimitiveChat", G_APPLICATION_DEFAULT_FLAGS);
-    g_signal_connect(app, "activate", G_CALLBACK(gui_activate), NULL);
+    g_signal_connect(app, "activate", G_CALLBACK(gui_activate), gui_init_sem);
     status = g_application_run(G_APPLICATION(app), *argc, *argv);
     g_object_unref(app);
 }
