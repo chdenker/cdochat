@@ -14,7 +14,7 @@ server: server.c common.c
 	$(CC) $(CFLAGS) server.c common.c -o server $(LDFLAGS)
 
 client: client.c common.c
-	$(CC) $(CFLAGS) client.c gui.c common.c -o client $(GTK_CFLAGS) $(GTK_LIBS)
+	$(CC) $(CFLAGS) client.c gui.c common.c -o client $(GTK_CFLAGS) $(GTK_LIBS) $(LDFLAGS)
 
 clean:
 	rm -f server client
