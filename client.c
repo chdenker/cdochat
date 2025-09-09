@@ -76,6 +76,7 @@ void send_quit_msg(ClientData *cld)
     msg.type = CLIENT_QUIT;
     strcpy(msg.target.name, cld->name);
     net_send_msg(cld->sockfd, &msg);
+    log_debug("sent CLIENT_QUIT message\n");
 }
 
 void send_msg(char *msg)
@@ -138,6 +139,16 @@ void * msg_recv_thrd_proc(void *args)
             net_recv_msg(sockfd, &msg);
             if (msg.type == CLIENT_MSG) {
                 cl_pres_display_msg(strdup(msg.target.name), strdup(msg.data));
+            } else if (msg.type == SERVER_USER_JOINED) {
+                cl_pres_add_user(strdup(msg.data));
+                char *join_msg = malloc(100);
+                snprintf(join_msg, 100, "* %s has joined the chat.", msg.data);
+                cl_pres_display_msg(NULL, join_msg);
+            } else if (msg.type == SERVER_MSG) {
+                cl_pres_display_msg(NULL, strdup(msg.data));
+            } else if (msg.type == SERVER_QUIT) {
+                cl_running = false;
+                break;
             }
         }
     }
@@ -191,7 +202,10 @@ int main(int argc, char *argv[])
 
     cl_pres_add_user(strdup(msg_join.target.name));
     cl_pres_display_msg(NULL, strdup(msg_welcome.data));
-    cl_pres_display_msg(NULL, strdup(msg_join.data));
+
+    char join_msg_str[100];
+    snprintf(join_msg_str, 100, "* %s has joined the chat.", msg_join.target.name);
+    cl_pres_display_msg(NULL, strdup(join_msg_str));
 
     pthread_t msg_recv_thrd;
 

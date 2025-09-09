@@ -57,6 +57,8 @@ typedef enum msg_type {
     SERVER_MSG,
     SERVER_QUIT,
     SERVER_DENY,
+    SERVER_USER_JOINED,
+    SERVER_USER_LEFT,
     CLIENT_INFO,
     CLIENT_MSG,
     CLIENT_QUIT
@@ -89,6 +91,11 @@ int net_recv_msg(int sockfd, Message *msg);
 #define log_warning(fmt, ...)                                           \
     do {                                                                \
         syslog(LOG_WARNING, "%s: " fmt, __FUNCTION__, ##__VA_ARGS__);   \
+    } while (0)
+
+#define log_info(fmt, ...)                                              \
+    do {                                                                \
+        syslog(LOG_INFO, "%s: " fmt, __FUNCTION__, ##__VA_ARGS__);      \
     } while (0)
 
 #define log_debug(fmt, ...)                                             \
