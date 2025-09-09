@@ -52,6 +52,11 @@ typedef struct server_data {
     pthread_mutex_t mtx;
 } ServerData;
 
+typedef struct user_handler_params {
+    ServerData *svd;
+    Session *session;
+} UserHandlerParams;
+
 static pthread_t session_cleaner_thrd;
 
 static bool terminated = false;
@@ -287,11 +292,72 @@ void deny_user(int user_socket)
     log_debug("denied user\n");
 }
 
+void send_user_list(ServerData *svd, Session *s)
+{
+    UserNodeListElement *user_list = &svd->user_list;
+    Message msg;
+    msg.type = SERVER_INFO;
+    strcpy(msg.target.name, s->user->name);
+    memset(msg.data, 0, MSGSIZE);
+    size_t msg_offset = 0;
+    strcpy(msg.data, "Userlist ");
+    msg_offset += strlen("Userlist ");
+    for (UserNodeListElement *it = user_list->next; it != user_list; it = it->next) {
+        UserNode *user_node = container_of(it, UserNode, list);
+        size_t name_len = strlen(user_node->user.name);
+        if (msg_offset + name_len + 1 < MSGSIZE) {
+            strncpy(&msg.data[msg_offset], user_node->user.name, name_len);
+            msg_offset += name_len;
+            msg.data[msg_offset] = ' ';
+            msg_offset++;
+        } else {
+            if (net_send_msg(s->sockfd, &msg) != 0) {
+                log_error("net_send_msg has failed\n");
+            }
+            memset(msg.data, 0, MSGSIZE);
+            msg_offset = 0;
+            strcpy(msg.data, "Userlist ");
+            msg_offset += strlen("Userlist ");
+            continue;
+        }
+    }
+    if (net_send_msg(s->sockfd, &msg) != 0) {
+        log_error("net_send_msg has failed\n");
+    }
+}
+
+void broadcast(SessionListElement *session_list, Message *msg)
+{
+    for (SessionListElement *it = session_list->next; it != session_list; it = it->next) {
+        Session *session = container_of(it, Session, list);
+        if (!session_is_active(session)) {
+            continue;
+        }
+        char *target_name = session->user->name;
+        memset(msg->target.name, 0, NAMESIZE);
+        strncpy(msg->target.name, target_name, MAXNAMELEN);
+        msg->target.name[NAMESIZE - 1] = '\0';
+        if (net_send_msg(session->sockfd, msg) != 0) {
+            log_error("net_send_msg has failed\n");
+        }
+    }
+}
+
 void * handle_user(void *args)
 {
-    Session *s = (Session *) args;
+    UserHandlerParams *params = (UserHandlerParams *) args;
+    ServerData *svd = params->svd;
+    Session *s = params->session;
+
+    free(params);
+
     log_debug("handle_user: entry, { s->user.name = %s, s->sockfd = %d, s->thrd = %ld, s->active = %d }\n",
                 s->user->name, s->sockfd, s->thrd, s->active);
+    if (session_is_active(s)) {
+        // New user connected - send list of users connected to the chat
+        send_user_list(svd, s);
+    }
+
     while (session_is_active(s)) {
         // Check for incoming messages from user
         Message msg;
@@ -310,9 +376,13 @@ void * handle_user(void *args)
             net_send_msg(s->sockfd, &msg);
             break;
         case CLIENT_QUIT:
+            log_info("user \"%s\" has left the chat\n", s->user->name);
+            msg.type = SERVER_USER_LEFT;
+            strncpy(msg.data, s->user->name, MAXNAMELEN);
+            msg.data[NAMESIZE - 1] = '\0';
             session_deactivate(s);
+            broadcast(&svd->sess_list, &msg);
             close(s->sockfd);
-            printf("* %s has left the chat.\n", s->user->name);
             break;
         default:
             break;
@@ -321,40 +391,22 @@ void * handle_user(void *args)
     return NULL;
 }
 
-void start_session(SessionListElement *list, Session *s, User *user, int user_socket)
+void start_session(ServerData *svd, Session *s, User *user, int user_socket)
 {
-    log_debug("entry, list = %p, s = %p, user->name = %s, user_socket = %d\n", list, s, user->name, user_socket);
+    SessionListElement *sess_list = &svd->sess_list;
+    log_debug("entry, list = %p, s = %p, user->name = %s, user_socket = %d\n", sess_list, s, user->name, user_socket);
     list_element_init(&s->list);
-    list_insert_after(&s->list, list);
+    list_insert_after(&s->list, sess_list);
     pthread_mutex_init(&s->mtx, NULL);
     s->user = user;
     s->sockfd = user_socket;
     session_activate(s);
-    pthread_create(&s->thrd, NULL, handle_user, s);
+    UserHandlerParams *params = malloc(sizeof *params); // free'd in handle_user()
+    params->svd = svd;
+    params->session = s;
+    pthread_create(&s->thrd, NULL, handle_user, params);
     log_debug("{s->user.name = %s, s->sockfd = %d}\n", s->user->name, s->sockfd);
     log_debug("exit\n");
-}
-
-void broadcast(SessionListElement *session_list, const char *s)
-{
-    Message msg;
-    msg.type = SERVER_MSG;
-    strncpy(msg.data, s, MSGSIZE);
-    msg.data[MSGSIZE - 1] = '\0'; // defensive programming...
-
-    for (SessionListElement *it = session_list->next; it != session_list; it = it->next) {
-        Session *session = container_of(it, Session, list);
-        if (!session_is_active(session)) {
-            continue;
-        }
-        char *target_name = session->user->name;
-        memset(msg.target.name, 0, NAMESIZE);
-        strncpy(msg.target.name, target_name, NAMESIZE);
-        msg.target.name[NAMESIZE - 1] = '\0';
-        if (net_send_msg(session->sockfd, &msg) != 0) {
-            log_error("net_send_msg has failed\n");
-        }
-    }
 }
 
 User * sv_add_user(ServerData *svd, const char *user_name)
@@ -437,7 +489,10 @@ void stop_server(ServerData *svd)
 {
     SessionListElement *sess_list = &svd->sess_list;
     log_debug("sess_list = %p\n", sess_list);
-    broadcast(sess_list, "* Server is shutting down.");
+    Message msg;
+    msg.type = SERVER_QUIT;
+    strcpy(msg.data, "Server is shutting down.");
+    broadcast(sess_list, &msg);
 
     sv_deactivate(svd);
 
@@ -526,11 +581,16 @@ int main(int argc, char *argv[])
         User *new_usr = sv_add_user(&svd, user_name);
 
         Session *new_session = malloc(sizeof *new_session);
-        start_session(&svd.sess_list, new_session, new_usr, newfd);
-        char user_joined_msg[100];
-        sprintf(user_joined_msg, "* %s has joined the chat.", user_name);
-        printf("%s\n", user_joined_msg);
-        broadcast(&svd.sess_list, user_joined_msg);
+        start_session(&svd, new_session, new_usr, newfd);
+        // char user_joined_msg[100];
+        // sprintf(user_joined_msg, "* %s has joined the chat.", user_name);
+        // printf("%s\n", user_joined_msg);
+        Message msg_user_joined;
+        msg_user_joined.type = SERVER_USER_JOINED;
+        // strncpy(msg_user_joined.data, user_joined_msg, MSGSIZE);
+        strncpy(msg_user_joined.data, user_name, MAXNAMELEN);
+        msg_user_joined.data[NAMESIZE - 1] = '\0';
+        broadcast(&svd.sess_list, &msg_user_joined);
     }
 
     stop_server(&svd);
