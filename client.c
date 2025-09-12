@@ -74,7 +74,7 @@ void send_quit_msg(ClientData *cld)
     Message msg;
     memset(&msg, 0, sizeof msg);
     msg.type = CLIENT_QUIT;
-    strcpy(msg.target.name, cld->name);
+    snprintf(msg.target.name, NAMESIZE, "%s", cld->name);
     net_send_msg(cld->sockfd, &msg);
     log_debug("sent CLIENT_QUIT message\n");
 }
@@ -83,12 +83,12 @@ void send_msg(char *msg)
 {
     ClientData *cld = (ClientData *) cl_pres.client_data;
     Message m;
+    memset(&m, 0, sizeof m);
 
     printf("send_msg: msg = %s\n", msg);
     m.type = CLIENT_MSG;
-    strcpy(m.target.name, cld->name);
-    strncpy(m.data, msg, MSGSIZE);
-    m.data[MSGSIZE - 1] = '\0'; // defensive programming...
+    snprintf(m.target.name, NAMESIZE, "%s", cld->name);
+    snprintf(m.data, MSGSIZE, "%s", msg);
     net_send_msg(cld->sockfd, &m);
     free(msg);
 }
@@ -138,15 +138,28 @@ void * msg_recv_thrd_proc(void *args)
             }
             net_recv_msg(sockfd, &msg);
             if (msg.type == CLIENT_MSG) {
+                printf("received message (%d): <%s> %s\n", msg.type, msg.target.name, msg.data);
                 cl_pres_display_msg(strdup(msg.target.name), strdup(msg.data));
+            } else if (msg.type == SERVER_INFO) {
+                printf("received message (%d): <%s> %s\n", msg.type, msg.target.name, msg.data);
+                cl_pres_display_msg(NULL, strdup(msg.data));
             } else if (msg.type == SERVER_USER_JOINED) {
+                printf("received message (%d): <%s> %s\n", msg.type, msg.target.name, msg.data);
                 cl_pres_add_user(strdup(msg.data));
                 char *join_msg = malloc(100);
                 snprintf(join_msg, 100, "* %s has joined the chat.", msg.data);
                 cl_pres_display_msg(NULL, join_msg);
+            } else if (msg.type == SERVER_USER_LEFT) {
+                printf("received message (%d): <%s> %s\n", msg.type, msg.target.name, msg.data);
+                cl_pres_remove_user(strdup(msg.data));
+                char *leave_msg = malloc(100);
+                snprintf(leave_msg, 100, "* %s has left the chat.", msg.data);
+                cl_pres_display_msg(NULL, leave_msg);
             } else if (msg.type == SERVER_MSG) {
+                printf("received message (%d): <%s> %s\n", msg.type, msg.target.name, msg.data);
                 cl_pres_display_msg(NULL, strdup(msg.data));
             } else if (msg.type == SERVER_QUIT) {
+                printf("received message (%d): <%s> %s\n", msg.type, msg.target.name, msg.data);
                 cl_running = false;
                 break;
             }
@@ -169,8 +182,7 @@ int main(int argc, char *argv[])
 
     ClientData cld;
     cld.sockfd = sockfd;
-    strncpy(cld.name, argv[3], NAMESIZE);
-    cld.name[NAMESIZE - 1] = '\0'; // defensive programming...
+    snprintf(cld.name, NAMESIZE, "%s", argv[3]);
 
     cl_pres.client_data = &cld;
 
@@ -179,9 +191,9 @@ int main(int argc, char *argv[])
     printf("main: Received message { %d, %s }\n", msg_welcome.type, msg_welcome.data);
 
     Message msg_cl_info;
+    memset(&msg_cl_info, 0, sizeof msg_cl_info);
     msg_cl_info.type = CLIENT_INFO;
-    memset(msg_cl_info.data, 0, MAXMSGLEN);
-    strcpy(msg_cl_info.data, argv[3]);
+    snprintf(msg_cl_info.data, NAMESIZE, "%s", argv[3]);
     net_send_msg(sockfd, &msg_cl_info);
 
     Message msg_join;
@@ -211,30 +223,6 @@ int main(int argc, char *argv[])
 
     cl_running = true;
     pthread_create(&msg_recv_thrd, NULL, msg_recv_thrd_proc, &sockfd);
-
-    // while (1) {
-    //     printf("Message: ");
-    //     char buf[MAXMSGLEN];
-    //     if (fgets(buf, MAXMSGLEN, stdin) == NULL) {
-    //         send_quit_msg(sockfd);
-    //         break;
-    //     }
-    //     buf[strcspn(buf, "\n")] = '\0';
-    //     if (strcmp(buf, "/exit") == 0) {
-    //         send_quit_msg(sockfd);
-    //         break;
-    //     }
-
-    //     Message msg;
-    //     memset(&msg, 0, sizeof msg);
-    //     msg.type = CLIENT_MSG;
-    //     strcpy(msg.target.name, "ClientUser");
-    //     strcpy(msg.data, buf);
-    //     net_send_msg(sockfd, &msg);
-
-    //     net_recv_msg(sockfd, &msg);
-    //     printf("<%s> %s\n", msg.target.name, msg.data);
-    // }
 
     pthread_join(gui_thrd, NULL);
     cl_running = false;
