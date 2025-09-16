@@ -70,6 +70,7 @@ void * net_get_in_addr(struct sockaddr *sa)
 
 int net_send_msg(int sockfd, Message *msg)
 {
+    msg->proto_ver = PROTOCOL_VERSION;
     if (send(sockfd, msg, sizeof *msg, 0) == -1) {
         perror("send");
         return -1;

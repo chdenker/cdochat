@@ -53,6 +53,8 @@ void list_print(ListElement *head);
 
 // Protocol definitions
 
+#define PROTOCOL_VERSION                0x01
+
 typedef uint8_t MessageType;
 #define MSGTYPE_SERVER_INFO             0x00
 #define MSGTYPE_SERVER_MSG              0x01
@@ -70,6 +72,7 @@ typedef struct user {
 } User;
 
 typedef struct message {
+    uint8_t proto_ver;
     MessageType type;
     User target;
     char data[MSGSIZE];
