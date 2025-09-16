@@ -297,11 +297,9 @@ void send_user_list(ServerData *svd, Session *s)
     UserNodeListElement *user_list = &svd->user_list;
     Message msg;
     memset(&msg, 0, sizeof msg);
-    msg.type = SERVER_INFO;
+    msg.type = SERVER_USER_LIST;
     snprintf(msg.target.name, NAMESIZE, "%s", s->user->name);
     size_t msg_offset = 0;
-    strcpy(msg.data, "Userlist ");
-    msg_offset += strlen("Userlist ");
     for (UserNodeListElement *it = user_list->next; it != user_list; it = it->next) {
         UserNode *user_node = container_of(it, UserNode, list);
         size_t name_len = strlen(user_node->user.name);
@@ -316,8 +314,6 @@ void send_user_list(ServerData *svd, Session *s)
             }
             memset(msg.data, 0, MSGSIZE);
             msg_offset = 0;
-            strcpy(msg.data, "Userlist ");
-            msg_offset += strlen("Userlist ");
             continue;
         }
     }

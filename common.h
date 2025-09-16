@@ -59,6 +59,7 @@ typedef enum msg_type {
     SERVER_DENY,
     SERVER_USER_JOINED,
     SERVER_USER_LEFT,
+    SERVER_USER_LIST,
     CLIENT_INFO,
     CLIENT_MSG,
     CLIENT_QUIT

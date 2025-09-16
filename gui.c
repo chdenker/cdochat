@@ -10,7 +10,7 @@ static GtkWidget *chat_view = NULL;
 
 static void gui_display_msg(char *username, char *msg)
 {
-    if (chat_view && msg) {
+    if (chat_view != NULL && msg != NULL) {
         char *line;
         if (username) {
             line = g_strdup_printf("<%s> %s\n", username, msg);
@@ -32,11 +32,26 @@ static void gui_display_msg(char *username, char *msg)
     free(msg);
 }
 
-// Handler to add a user to the user list
 static void gui_add_user(char *username) {
-    if (user_list && username) {
+    if (user_list != NULL && username != NULL) {
         gtk_list_box_append(GTK_LIST_BOX(user_list), gtk_label_new(username));
     }
+    free(username);
+}
+static void gui_remove_user(char *username) {
+    if (user_list != NULL && username != NULL) {
+        GtkWidget *row = gtk_widget_get_first_child(user_list);
+        while (row != NULL) {
+            GtkWidget *label = gtk_list_box_row_get_child(GTK_LIST_BOX_ROW(row));
+            const char *label_text = gtk_label_get_text(GTK_LABEL(label));
+            if (label_text != NULL && (strcmp(label_text, username) == 0)) {
+                gtk_list_box_remove(GTK_LIST_BOX(user_list), row);
+                break;
+            }
+            row = gtk_widget_get_next_sibling(row);
+        }
+    }
+    free(username);
 }
 
 // Callback for the Send button
@@ -123,11 +138,12 @@ static void gui_activate(GtkApplication *app, gpointer user_data) {
 void gui_init(int argc, char **argv, sem_t *gui_init_sem) {
     cl_pres_display_msg = gui_display_msg;
     cl_pres_add_user = gui_add_user;
+    cl_pres_remove_user = gui_remove_user;
     
     GtkApplication *app;
     int status;
     
-    app = gtk_application_new("de.chrisden.PrimitiveChat", G_APPLICATION_DEFAULT_FLAGS);
+    app = gtk_application_new(NULL, G_APPLICATION_DEFAULT_FLAGS);
     g_signal_connect(app, "activate", G_CALLBACK(gui_activate), gui_init_sem);
     status = g_application_run(G_APPLICATION(app), argc, argv);
     g_object_unref(app);

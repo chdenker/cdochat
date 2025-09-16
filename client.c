@@ -98,7 +98,7 @@ ClientPresenter cl_pres = {
         .display_msg = NULL,    // initialized by gui_init()
         .send_msg = send_msg,
         .add_user = NULL,       // initialized by gui_init()
-        .remove_user = NULL
+        .remove_user = NULL     // initialized by gui_init()
     },
     .client_data = NULL
 };
@@ -109,6 +109,16 @@ void * gui_thrd_proc(void *args)
     gui_init(params->argc, params->argv, &params->gui_init_sem);
     log_debug("exit\n");
     return NULL;
+}
+
+void cl_handle_sv_user_list(char *userlist)
+{
+    static char *save;
+    char *username = strtok_r(userlist, " ", &save);
+    while (username != NULL) {
+        cl_pres_add_user(strdup(username));
+        username = strtok_r(NULL, " ", &save);
+    }
 }
 
 void * msg_recv_thrd_proc(void *args)
@@ -155,6 +165,9 @@ void * msg_recv_thrd_proc(void *args)
                 char *leave_msg = malloc(100);
                 snprintf(leave_msg, 100, "* %s has left the chat.", msg.data);
                 cl_pres_display_msg(NULL, leave_msg);
+            } else if (msg.type == SERVER_USER_LIST) {
+                printf("received message (%d): <%s> %s\n", msg.type, msg.target.name, msg.data);
+                cl_handle_sv_user_list(msg.data);
             } else if (msg.type == SERVER_MSG) {
                 printf("received message (%d): <%s> %s\n", msg.type, msg.target.name, msg.data);
                 cl_pres_display_msg(NULL, strdup(msg.data));
@@ -212,7 +225,6 @@ int main(int argc, char *argv[])
     sem_wait(&gui_params.gui_init_sem);
     sem_destroy(&gui_params.gui_init_sem);
 
-    cl_pres_add_user(strdup(msg_join.target.name));
     cl_pres_display_msg(NULL, strdup(msg_welcome.data));
 
     char join_msg_str[100];
