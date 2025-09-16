@@ -130,12 +130,12 @@ void cl_handle_msg(Message *msg)
         break;
     }
     case MSGTYPE_SERVER_INFO: {
-        printf("received message (0x%02x): <%s> %s\n", msg->type, msg->target.name, msg->data);
+        printf("received message (0x%02x): %s\n", msg->type, msg->data);
         cl_pres_display_msg(NULL, strdup(msg->data));
         break;
     }
     case MSGTYPE_SERVER_USER_JOINED: {
-        printf("received message (0x%02x): <%s> %s\n", msg->type, msg->target.name, msg->data);
+        printf("received message (0x%02x): %s\n", msg->type, msg->data);
         cl_pres_add_user(strdup(msg->data));
         char *join_msg = malloc(100);
         snprintf(join_msg, 100, "* %s has joined the chat.", msg->data);
@@ -143,7 +143,7 @@ void cl_handle_msg(Message *msg)
         break;
     }
     case MSGTYPE_SERVER_USER_LEFT: {
-        printf("received message (0x%02x): <%s> %s\n", msg->type, msg->target.name, msg->data);
+        printf("received message (0x%02x): %s\n", msg->type, msg->data);
         cl_pres_remove_user(strdup(msg->data));
         char *leave_msg = malloc(100);
         snprintf(leave_msg, 100, "* %s has left the chat.", msg->data);
@@ -151,17 +151,17 @@ void cl_handle_msg(Message *msg)
         break;
     }
     case MSGTYPE_SERVER_USER_LIST: {
-        printf("received message (0x%02x): <%s> %s\n", msg->type, msg->target.name, msg->data);
+        printf("received message (0x%02x): %s\n", msg->type, msg->data);
         cl_handle_sv_user_list(msg->data);
         break;
     }
     case MSGTYPE_SERVER_MSG: {
-        printf("received message (0x%02x): <%s> %s\n", msg->type, msg->target.name, msg->data);
+        printf("received message (0x%02x): %s\n", msg->type, msg->data);
         cl_pres_display_msg(NULL, strdup(msg->data));
         break;
     }
     case MSGTYPE_SERVER_QUIT: {
-        printf("received message (0x%02x): <%s> %s\n", msg->type, msg->target.name, msg->data);
+        printf("received message (0x%02x): %s\n", msg->type, msg->data);
         cl_running = false;
         break;
     }
@@ -251,7 +251,7 @@ int main(int argc, char *argv[])
     cl_pres_display_msg(NULL, strdup(msg_welcome.data));
 
     char join_msg_str[100];
-    snprintf(join_msg_str, 100, "* %s has joined the chat.", msg_join.target.name);
+    snprintf(join_msg_str, 100, "* %s has joined the chat.", msg_join.data);
     cl_pres_display_msg(NULL, strdup(join_msg_str));
 
     pthread_t msg_recv_thrd;

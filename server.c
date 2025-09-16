@@ -329,9 +329,6 @@ void sv_broadcast(SessionListElement *session_list, Message *msg)
         if (!sv_session_is_active(session)) {
             continue;
         }
-        char *target_name = session->user->name;
-        memset(msg->target.name, 0, NAMESIZE);
-        snprintf(msg->target.name, NAMESIZE, "%s", target_name);
         if (net_send_msg(session->sockfd, msg) != 0) {
             log_error("net_send_msg has failed\n");
         }
@@ -363,12 +360,11 @@ void * sv_handle_user(void *args)
             break;
         }
         // Process these messages (and update server data if necessary)
-        log_debug("new message {type = %d, user = \"%s\", data = \"%s\"}\n", msg.type, msg.target.name, msg.data);
+        log_debug("new message {type = 0x%02x}\n", msg.type);
         switch (msg.type) {
         case MSGTYPE_CLIENT_MSG:
             printf("<%s> %s\n", msg.target.name, msg.data);
-            // Send reply
-            net_send_msg(s->sockfd, &msg);
+            sv_broadcast(&svd->sess_list, &msg);
             break;
         case MSGTYPE_CLIENT_QUIT:
             log_info("user \"%s\" has left the chat\n", s->user->name);
