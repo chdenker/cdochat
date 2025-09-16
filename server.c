@@ -61,7 +61,7 @@ static pthread_t session_cleaner_thrd;
 
 static bool terminated = false;
 
-bool session_is_active(Session *s)
+bool sv_session_is_active(Session *s)
 {
     pthread_mutex_lock(&s->mtx);
     bool active = s->active;
@@ -69,7 +69,7 @@ bool session_is_active(Session *s)
     return active;
 }
 
-void session_activate(Session *s)
+void sv_session_activate(Session *s)
 {
     pthread_mutex_lock(&s->mtx);
     s->active = true;
@@ -77,7 +77,7 @@ void session_activate(Session *s)
     log_debug("s->active == true");
 }
 
-void session_deactivate(Session *s)
+void sv_session_deactivate(Session *s)
 {
     pthread_mutex_lock(&s->mtx);
     s->active = false;
@@ -124,7 +124,7 @@ void sv_deactivate(ServerData *svd)
     log_debug("svd->active == false");
 }
 
-struct addrinfo * create_server_info(char *port)
+struct addrinfo * sv_create_server_info(char *port)
 {
     struct addrinfo hints;
     memset(&hints, 0, sizeof hints);
@@ -141,15 +141,15 @@ struct addrinfo * create_server_info(char *port)
     return servinfo;
 }
 
-void destroy_server_info(struct addrinfo *servinfo)
+void sv_destroy_server_info(struct addrinfo *servinfo)
 {
     freeaddrinfo(servinfo);
 }
 
-int setup_listening_socket(char *port)
+int sv_setup_listening_socket(char *port)
 {
     int sockfd;
-    struct addrinfo *servinfo = create_server_info(port);
+    struct addrinfo *servinfo = sv_create_server_info(port);
 
     // loop through all the results and bind to the first we can
     struct addrinfo *p;
@@ -174,7 +174,7 @@ int setup_listening_socket(char *port)
         break;
     }
 
-    destroy_server_info(servinfo);
+    sv_destroy_server_info(servinfo);
 
     if (p == NULL) {
         fprintf(stderr, "server: failed to bind\n");
@@ -189,7 +189,7 @@ int setup_listening_socket(char *port)
     return sockfd;
 }
 
-int accept_connection(int sockfd)
+int sv_accept_connection(int sockfd)
 {
     log_debug("entry, sockfd = %d\n", sockfd);
     struct sockaddr_storage their_addr;
@@ -207,7 +207,7 @@ int accept_connection(int sockfd)
     return newfd;
 }
 
-int send_err_msg(int user_socket, const char *err_str)
+int sv_send_err_msg(int user_socket, const char *err_str)
 {
     Message err_msg;
     memset(&err_msg, 0, sizeof err_msg);
@@ -221,7 +221,7 @@ int send_err_msg(int user_socket, const char *err_str)
 }
 
 // Ensure that username is valid (only allowed characters, null-terminated and not too long)
-bool username_valid(int user_socket, const char *user_name)
+bool sv_username_valid(int user_socket, const char *user_name)
 {
     log_debug("entry, user_socket = %d, user_name = '%s'\n", user_socket, user_name);
 
@@ -230,7 +230,7 @@ bool username_valid(int user_socket, const char *user_name)
         if (c == '\0') {
             if (i == 0) {
                 char err_str[] = "Username must not be empty";
-                send_err_msg(user_socket, err_str);
+                sv_send_err_msg(user_socket, err_str);
                 log_error("username is empty");
                 return false;
             }
@@ -239,14 +239,14 @@ bool username_valid(int user_socket, const char *user_name)
         }
         if (!isalnum(c) && c != '-' && c != '_' && c != '@') {
             char err_str[] = "Username invalid. Must contain only alphanumerical characters or the symbols \"-\", \"_\" or \"@\".";
-            send_err_msg(user_socket, err_str);
+            sv_send_err_msg(user_socket, err_str);
             log_error("username contains invalid characters");
             return false;
         }
         if (i == NAMESIZE) {
             char err_str[100];
             sprintf(err_str, "Username is too long (must be at most %d characters long)", MAXNAMELEN);
-            send_err_msg(user_socket, err_str);
+            sv_send_err_msg(user_socket, err_str);
             return false;
         }
     }
@@ -255,7 +255,7 @@ bool username_valid(int user_socket, const char *user_name)
     return true;
 }
 
-int request_user_info(int user_socket, char user_name[NAMESIZE])
+int sv_request_user_info(int user_socket, char user_name[NAMESIZE])
 {
     Message msg;
     log_debug("{user_socket = %d}\n", user_socket);
@@ -272,7 +272,7 @@ int request_user_info(int user_socket, char user_name[NAMESIZE])
         return -1;
     }
 
-    if (!username_valid(user_socket, reply.data)) {
+    if (!sv_username_valid(user_socket, reply.data)) {
         log_error("username invalid");
         return -1;
     }
@@ -284,7 +284,7 @@ int request_user_info(int user_socket, char user_name[NAMESIZE])
     return 0;
 }
 
-void deny_user(int user_socket)
+void sv_deny_user(int user_socket)
 {
     Message msg = { .type = MSGTYPE_SERVER_DENY, .target = { "" }, .data = { 0 } };
     strcpy(msg.data, "Channel is full");
@@ -292,7 +292,7 @@ void deny_user(int user_socket)
     log_debug("denied user\n");
 }
 
-void send_user_list(ServerData *svd, Session *s)
+void sv_send_user_list(ServerData *svd, Session *s)
 {
     UserNodeListElement *user_list = &svd->user_list;
     Message msg;
@@ -322,11 +322,11 @@ void send_user_list(ServerData *svd, Session *s)
     }
 }
 
-void broadcast(SessionListElement *session_list, Message *msg)
+void sv_broadcast(SessionListElement *session_list, Message *msg)
 {
     for (SessionListElement *it = session_list->next; it != session_list; it = it->next) {
         Session *session = container_of(it, Session, list);
-        if (!session_is_active(session)) {
+        if (!sv_session_is_active(session)) {
             continue;
         }
         char *target_name = session->user->name;
@@ -338,7 +338,7 @@ void broadcast(SessionListElement *session_list, Message *msg)
     }
 }
 
-void * handle_user(void *args)
+void * sv_handle_user(void *args)
 {
     UserHandlerParams *params = (UserHandlerParams *) args;
     ServerData *svd = params->svd;
@@ -348,16 +348,16 @@ void * handle_user(void *args)
 
     log_debug("handle_user: entry, { s->user.name = %s, s->sockfd = %d, s->thrd = %ld, s->active = %d }\n",
                 s->user->name, s->sockfd, s->thrd, s->active);
-    if (session_is_active(s)) {
+    if (sv_session_is_active(s)) {
         // New user connected - send list of users connected to the chat
-        send_user_list(svd, s);
+        sv_send_user_list(svd, s);
     }
 
-    while (session_is_active(s)) {
+    while (sv_session_is_active(s)) {
         // Check for incoming messages from user
         Message msg;
         if (net_recv_msg(s->sockfd, &msg) <= 0) {
-            session_deactivate(s);
+            sv_session_deactivate(s);
             close(s->sockfd);
             log_debug("net_recv_msg has failed. Session set to inactive.");
             break;
@@ -374,8 +374,8 @@ void * handle_user(void *args)
             log_info("user \"%s\" has left the chat\n", s->user->name);
             msg.type = MSGTYPE_SERVER_USER_LEFT;
             snprintf(msg.data, NAMESIZE, "%s", s->user->name);
-            session_deactivate(s);
-            broadcast(&svd->sess_list, &msg);
+            sv_session_deactivate(s);
+            sv_broadcast(&svd->sess_list, &msg);
             close(s->sockfd);
             break;
         default:
@@ -385,7 +385,7 @@ void * handle_user(void *args)
     return NULL;
 }
 
-void start_session(ServerData *svd, Session *s, User *user, int user_socket)
+void sv_start_session(ServerData *svd, Session *s, User *user, int user_socket)
 {
     SessionListElement *sess_list = &svd->sess_list;
     log_debug("entry, list = %p, s = %p, user->name = %s, user_socket = %d\n", sess_list, s, user->name, user_socket);
@@ -394,11 +394,11 @@ void start_session(ServerData *svd, Session *s, User *user, int user_socket)
     pthread_mutex_init(&s->mtx, NULL);
     s->user = user;
     s->sockfd = user_socket;
-    session_activate(s);
+    sv_session_activate(s);
     UserHandlerParams *params = malloc(sizeof *params); // free'd in handle_user()
     params->svd = svd;
     params->session = s;
-    pthread_create(&s->thrd, NULL, handle_user, params);
+    pthread_create(&s->thrd, NULL, sv_handle_user, params);
     log_debug("{s->user.name = %s, s->sockfd = %d}\n", s->user->name, s->sockfd);
     log_debug("exit\n");
 }
@@ -436,7 +436,7 @@ void sv_delete_user(ServerData *svd, char *user_name)
     log_debug("exit\n");
 }
 
-void cleanup_sessions(ServerData *svd)
+void sv_cleanup_sessions(ServerData *svd)
 {
     SessionListElement *sess_list = &svd->sess_list;
     UserNodeListElement *user_list = &svd->user_list;
@@ -448,7 +448,7 @@ void cleanup_sessions(ServerData *svd)
         SessionListElement *tmp = sess_it->next;
         Session *session = container_of(sess_it, Session, list);
         log_debug("session->active = %d\n", session->active);
-        if (!session_is_active(session)) {
+        if (!sv_session_is_active(session)) {
             // Remove inactive user from user node list
             sv_delete_user(svd, session->user->name);
 
@@ -467,18 +467,18 @@ void cleanup_sessions(ServerData *svd)
     log_debug("exit\n");
 }
 
-void *session_cleaner_proc(void *args)
+void *sv_session_cleaner_proc(void *args)
 {
     ServerData *svd = (ServerData *) args;
     while (sv_is_active(svd) || svd->sess_cnt > 0) {
         log_debug("active\n");
         sleep(SESSION_CLEANER_INTERVAL);
-        cleanup_sessions(svd);
+        sv_cleanup_sessions(svd);
     }
     return NULL;
 }
 
-void stop_server(ServerData *svd)
+void sv_stop_server(ServerData *svd)
 {
     SessionListElement *sess_list = &svd->sess_list;
     log_debug("sess_list = %p\n", sess_list);
@@ -486,13 +486,13 @@ void stop_server(ServerData *svd)
     memset(&msg, 0, sizeof msg);
     msg.type = MSGTYPE_SERVER_QUIT;
     strcpy(msg.data, "Server is shutting down.");
-    broadcast(sess_list, &msg);
+    sv_broadcast(sess_list, &msg);
 
     sv_deactivate(svd);
 
     for (SessionListElement *it = sess_list->next; it != sess_list; it = it->next) {
         Session *s = container_of(it, Session, list);
-        session_deactivate(s);
+        sv_session_deactivate(s);
     }
 
     log_debug("deactivated all sessions\n");
@@ -503,17 +503,17 @@ void stop_server(ServerData *svd)
     log_debug("exit\n");
 }
 
-void terminate(int signo)
+void sv_terminate(int signo)
 {
-    printf("terminate called\n");
+    printf("sv_terminate called\n");
     log_debug("Received signo(%d)\n", signo);
     terminated = true;
 }
 
-void setup_signal_handling(void)
+void sv_setup_signal_handling(void)
 {
     struct sigaction sa;
-    sa.sa_handler = terminate;
+    sa.sa_handler = sv_terminate;
     sigemptyset(&sa.sa_mask);
     sa.sa_flags = 0;
     if (sigaction(SIGTERM, &sa, NULL) == -1) {
@@ -535,7 +535,7 @@ int main(int argc, char *argv[])
         exit(1);
     }
 
-    int sockfd = setup_listening_socket(argv[1]);
+    int sockfd = sv_setup_listening_socket(argv[1]);
 
     ServerData svd = {
         .user_list = LIST_ELEMENT_INIT(svd.user_list),
@@ -548,43 +548,43 @@ int main(int argc, char *argv[])
 
     printf("server: wait for connections...\n");
     
-    pthread_create(&session_cleaner_thrd, NULL, session_cleaner_proc, &svd);
+    pthread_create(&session_cleaner_thrd, NULL, sv_session_cleaner_proc, &svd);
     
-    setup_signal_handling();
+    sv_setup_signal_handling();
 
     while (true) {
         if (terminated) {
             break;
         }
 
-        int newfd = accept_connection(sockfd);
+        int newfd = sv_accept_connection(sockfd);
         if (newfd == -1) { 
             continue;
         }
 
         if (sv_get_user_count(&svd) >= MAXUSERS) {
             log_debug("svd.user_cnt (%zu) >= MAXUSERS (%d)\n", sv_get_user_count(&svd), MAXUSERS);
-            deny_user(newfd);
+            sv_deny_user(newfd);
             log_debug("closing socket newfd = %d\n", newfd);
             close(newfd);
             continue;
         }
 
         char user_name[NAMESIZE] = { 0 };
-        request_user_info(newfd, user_name);
+        sv_request_user_info(newfd, user_name);
         User *new_usr = sv_add_user(&svd, user_name);
 
         Session *new_session = malloc(sizeof *new_session);
-        start_session(&svd, new_session, new_usr, newfd);
+        sv_start_session(&svd, new_session, new_usr, newfd);
 
         Message msg_user_joined;
         memset(&msg_user_joined, 0, sizeof msg_user_joined);
         msg_user_joined.type = MSGTYPE_SERVER_USER_JOINED;
         snprintf(msg_user_joined.data, NAMESIZE, "%s", user_name);
-        broadcast(&svd.sess_list, &msg_user_joined);
+        sv_broadcast(&svd.sess_list, &msg_user_joined);
     }
 
-    stop_server(&svd);
+    sv_stop_server(&svd);
 
     return 0;
 }

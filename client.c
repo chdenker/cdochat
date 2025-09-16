@@ -23,7 +23,7 @@ typedef struct client_data {
 
 static bool cl_running = false;
 
-int setup_connecting_socket(char *host, char *port)
+int cl_setup_connecting_socket(char *host, char *port)
 {
     int sockfd;
     struct addrinfo hints, *servinfo;
@@ -69,7 +69,7 @@ int setup_connecting_socket(char *host, char *port)
     return sockfd;
 }
 
-void send_quit_msg(ClientData *cld)
+void cl_send_quit_msg(ClientData *cld)
 {
     Message msg;
     memset(&msg, 0, sizeof msg);
@@ -79,7 +79,7 @@ void send_quit_msg(ClientData *cld)
     log_debug("sent MSGTYPE_CLIENT_QUIT message\n");
 }
 
-void send_msg(char *msg)
+void cl_send_msg(char *msg)
 {
     ClientData *cld = (ClientData *) cl_pres.client_data;
     Message m;
@@ -96,7 +96,7 @@ void send_msg(char *msg)
 ClientPresenter cl_pres = {
     .gui_ops = {
         .display_msg = NULL,    // initialized by gui_init()
-        .send_msg = send_msg,
+        .send_msg = cl_send_msg,
         .add_user = NULL,       // initialized by gui_init()
         .remove_user = NULL     // initialized by gui_init()
     },
@@ -121,7 +121,7 @@ void cl_handle_sv_user_list(char *userlist)
     }
 }
 
-void * msg_recv_thrd_proc(void *args)
+void * cl_msg_recv_thrd_proc(void *args)
 {
     int sockfd = *((int *) args);
     while (cl_running) {
@@ -187,9 +187,9 @@ int main(int argc, char *argv[])
         fprintf(stderr, "usage: client HOSTNAME PORT USERNAME\n");
         exit(1);
     }
-    int sockfd = setup_connecting_socket(argv[1], argv[2]);
+    int sockfd = cl_setup_connecting_socket(argv[1], argv[2]);
     if (sockfd == -1) {
-        printf("main: setup_connecting_socket failed\n");
+        printf("main: cl_setup_connecting_socket failed\n");
         exit(1);
     }
 
@@ -234,14 +234,14 @@ int main(int argc, char *argv[])
     pthread_t msg_recv_thrd;
 
     cl_running = true;
-    pthread_create(&msg_recv_thrd, NULL, msg_recv_thrd_proc, &sockfd);
+    pthread_create(&msg_recv_thrd, NULL, cl_msg_recv_thrd_proc, &sockfd);
 
     pthread_join(gui_thrd, NULL);
     cl_running = false;
 
     pthread_join(msg_recv_thrd, NULL);
 
-    send_quit_msg(&cld);
+    cl_send_quit_msg(&cld);
     close(sockfd);
 
     return 0;
