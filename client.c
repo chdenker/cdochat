@@ -73,10 +73,10 @@ void send_quit_msg(ClientData *cld)
 {
     Message msg;
     memset(&msg, 0, sizeof msg);
-    msg.type = CLIENT_QUIT;
+    msg.type = MSGTYPE_CLIENT_QUIT;
     snprintf(msg.target.name, NAMESIZE, "%s", cld->name);
     net_send_msg(cld->sockfd, &msg);
-    log_debug("sent CLIENT_QUIT message\n");
+    log_debug("sent MSGTYPE_CLIENT_QUIT message\n");
 }
 
 void send_msg(char *msg)
@@ -86,7 +86,7 @@ void send_msg(char *msg)
     memset(&m, 0, sizeof m);
 
     printf("send_msg: msg = %s\n", msg);
-    m.type = CLIENT_MSG;
+    m.type = MSGTYPE_CLIENT_MSG;
     snprintf(m.target.name, NAMESIZE, "%s", cld->name);
     snprintf(m.data, MSGSIZE, "%s", msg);
     net_send_msg(cld->sockfd, &m);
@@ -147,31 +147,31 @@ void * msg_recv_thrd_proc(void *args)
                 continue;
             }
             net_recv_msg(sockfd, &msg);
-            if (msg.type == CLIENT_MSG) {
+            if (msg.type == MSGTYPE_CLIENT_MSG) {
                 printf("received message (%d): <%s> %s\n", msg.type, msg.target.name, msg.data);
                 cl_pres_display_msg(strdup(msg.target.name), strdup(msg.data));
-            } else if (msg.type == SERVER_INFO) {
+            } else if (msg.type == MSGTYPE_SERVER_INFO) {
                 printf("received message (%d): <%s> %s\n", msg.type, msg.target.name, msg.data);
                 cl_pres_display_msg(NULL, strdup(msg.data));
-            } else if (msg.type == SERVER_USER_JOINED) {
+            } else if (msg.type == MSGTYPE_SERVER_USER_JOINED) {
                 printf("received message (%d): <%s> %s\n", msg.type, msg.target.name, msg.data);
                 cl_pres_add_user(strdup(msg.data));
                 char *join_msg = malloc(100);
                 snprintf(join_msg, 100, "* %s has joined the chat.", msg.data);
                 cl_pres_display_msg(NULL, join_msg);
-            } else if (msg.type == SERVER_USER_LEFT) {
+            } else if (msg.type == MSGTYPE_SERVER_USER_LEFT) {
                 printf("received message (%d): <%s> %s\n", msg.type, msg.target.name, msg.data);
                 cl_pres_remove_user(strdup(msg.data));
                 char *leave_msg = malloc(100);
                 snprintf(leave_msg, 100, "* %s has left the chat.", msg.data);
                 cl_pres_display_msg(NULL, leave_msg);
-            } else if (msg.type == SERVER_USER_LIST) {
+            } else if (msg.type == MSGTYPE_SERVER_USER_LIST) {
                 printf("received message (%d): <%s> %s\n", msg.type, msg.target.name, msg.data);
                 cl_handle_sv_user_list(msg.data);
-            } else if (msg.type == SERVER_MSG) {
+            } else if (msg.type == MSGTYPE_SERVER_MSG) {
                 printf("received message (%d): <%s> %s\n", msg.type, msg.target.name, msg.data);
                 cl_pres_display_msg(NULL, strdup(msg.data));
-            } else if (msg.type == SERVER_QUIT) {
+            } else if (msg.type == MSGTYPE_SERVER_QUIT) {
                 printf("received message (%d): <%s> %s\n", msg.type, msg.target.name, msg.data);
                 cl_running = false;
                 break;
@@ -205,7 +205,7 @@ int main(int argc, char *argv[])
 
     Message msg_cl_info;
     memset(&msg_cl_info, 0, sizeof msg_cl_info);
-    msg_cl_info.type = CLIENT_INFO;
+    msg_cl_info.type = MSGTYPE_CLIENT_INFO;
     snprintf(msg_cl_info.data, NAMESIZE, "%s", argv[3]);
     net_send_msg(sockfd, &msg_cl_info);
 

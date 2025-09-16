@@ -10,6 +10,7 @@
 #define MAXPORTLEN   6
 #define BACKLOG     10  // how many pending connections queue will hold
 
+#include <stdint.h>
 #include <sys/socket.h>
 #include <syslog.h>
 
@@ -52,18 +53,17 @@ void list_print(ListElement *head);
 
 // Protocol definitions
 
-typedef enum msg_type {
-    SERVER_INFO,
-    SERVER_MSG,
-    SERVER_QUIT,
-    SERVER_DENY,
-    SERVER_USER_JOINED,
-    SERVER_USER_LEFT,
-    SERVER_USER_LIST,
-    CLIENT_INFO,
-    CLIENT_MSG,
-    CLIENT_QUIT
-} MessageType;
+typedef uint8_t MessageType;
+#define MSGTYPE_SERVER_INFO             0x00
+#define MSGTYPE_SERVER_MSG              0x01
+#define MSGTYPE_SERVER_QUIT             0x02
+#define MSGTYPE_SERVER_DENY             0x03
+#define MSGTYPE_SERVER_USER_JOINED      0x04
+#define MSGTYPE_SERVER_USER_LEFT        0x05
+#define MSGTYPE_SERVER_USER_LIST        0x06
+#define MSGTYPE_CLIENT_INFO             0x80
+#define MSGTYPE_CLIENT_MSG              0x81
+#define MSGTYPE_CLIENT_QUIT             0x82
 
 typedef struct user {
     char name[NAMESIZE];

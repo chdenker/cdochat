@@ -211,7 +211,7 @@ int send_err_msg(int user_socket, const char *err_str)
 {
     Message err_msg;
     memset(&err_msg, 0, sizeof err_msg);
-    err_msg.type = SERVER_DENY;
+    err_msg.type = MSGTYPE_SERVER_DENY;
     snprintf(err_msg.data, MSGSIZE, "%s", err_str);
     if (net_send_msg(user_socket, &err_msg) != 0) {
         log_error("net_send_msg of the error message has failed\n");
@@ -260,7 +260,7 @@ int request_user_info(int user_socket, char user_name[NAMESIZE])
     Message msg;
     log_debug("{user_socket = %d}\n", user_socket);
     memset(&msg, 0, sizeof msg);
-    msg.type = SERVER_INFO;
+    msg.type = MSGTYPE_SERVER_INFO;
     strcpy(msg.data, "Welcome to the server!");
     if (net_send_msg(user_socket, &msg) != 0) {
         log_error("net_send_msg has failed\n");
@@ -286,7 +286,7 @@ int request_user_info(int user_socket, char user_name[NAMESIZE])
 
 void deny_user(int user_socket)
 {
-    Message msg = { .type = SERVER_DENY, .target = { "" }, .data = { 0 } };
+    Message msg = { .type = MSGTYPE_SERVER_DENY, .target = { "" }, .data = { 0 } };
     strcpy(msg.data, "Channel is full");
     net_send_msg(user_socket, &msg);
     log_debug("denied user\n");
@@ -297,7 +297,7 @@ void send_user_list(ServerData *svd, Session *s)
     UserNodeListElement *user_list = &svd->user_list;
     Message msg;
     memset(&msg, 0, sizeof msg);
-    msg.type = SERVER_USER_LIST;
+    msg.type = MSGTYPE_SERVER_USER_LIST;
     snprintf(msg.target.name, NAMESIZE, "%s", s->user->name);
     size_t msg_offset = 0;
     for (UserNodeListElement *it = user_list->next; it != user_list; it = it->next) {
@@ -365,14 +365,14 @@ void * handle_user(void *args)
         // Process these messages (and update server data if necessary)
         log_debug("new message {type = %d, user = \"%s\", data = \"%s\"}\n", msg.type, msg.target.name, msg.data);
         switch (msg.type) {
-        case CLIENT_MSG:
+        case MSGTYPE_CLIENT_MSG:
             printf("<%s> %s\n", msg.target.name, msg.data);
             // Send reply
             net_send_msg(s->sockfd, &msg);
             break;
-        case CLIENT_QUIT:
+        case MSGTYPE_CLIENT_QUIT:
             log_info("user \"%s\" has left the chat\n", s->user->name);
-            msg.type = SERVER_USER_LEFT;
+            msg.type = MSGTYPE_SERVER_USER_LEFT;
             snprintf(msg.data, NAMESIZE, "%s", s->user->name);
             session_deactivate(s);
             broadcast(&svd->sess_list, &msg);
@@ -484,7 +484,7 @@ void stop_server(ServerData *svd)
     log_debug("sess_list = %p\n", sess_list);
     Message msg;
     memset(&msg, 0, sizeof msg);
-    msg.type = SERVER_QUIT;
+    msg.type = MSGTYPE_SERVER_QUIT;
     strcpy(msg.data, "Server is shutting down.");
     broadcast(sess_list, &msg);
 
@@ -579,7 +579,7 @@ int main(int argc, char *argv[])
 
         Message msg_user_joined;
         memset(&msg_user_joined, 0, sizeof msg_user_joined);
-        msg_user_joined.type = SERVER_USER_JOINED;
+        msg_user_joined.type = MSGTYPE_SERVER_USER_JOINED;
         snprintf(msg_user_joined.data, NAMESIZE, "%s", user_name);
         broadcast(&svd.sess_list, &msg_user_joined);
     }
