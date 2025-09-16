@@ -121,15 +121,66 @@ void cl_handle_sv_user_list(char *userlist)
     }
 }
 
+void cl_handle_msg(Message *msg)
+{
+    switch (msg->type) {
+    case MSGTYPE_CLIENT_MSG: {
+        printf("received message (0x%02x): <%s> %s\n", msg->type, msg->target.name, msg->data);
+        cl_pres_display_msg(strdup(msg->target.name), strdup(msg->data));
+        break;
+    }
+    case MSGTYPE_SERVER_INFO: {
+        printf("received message (0x%02x): <%s> %s\n", msg->type, msg->target.name, msg->data);
+        cl_pres_display_msg(NULL, strdup(msg->data));
+        break;
+    }
+    case MSGTYPE_SERVER_USER_JOINED: {
+        printf("received message (0x%02x): <%s> %s\n", msg->type, msg->target.name, msg->data);
+        cl_pres_add_user(strdup(msg->data));
+        char *join_msg = malloc(100);
+        snprintf(join_msg, 100, "* %s has joined the chat.", msg->data);
+        cl_pres_display_msg(NULL, join_msg);
+        break;
+    }
+    case MSGTYPE_SERVER_USER_LEFT: {
+        printf("received message (0x%02x): <%s> %s\n", msg->type, msg->target.name, msg->data);
+        cl_pres_remove_user(strdup(msg->data));
+        char *leave_msg = malloc(100);
+        snprintf(leave_msg, 100, "* %s has left the chat.", msg->data);
+        cl_pres_display_msg(NULL, leave_msg);
+        break;
+    }
+    case MSGTYPE_SERVER_USER_LIST: {
+        printf("received message (0x%02x): <%s> %s\n", msg->type, msg->target.name, msg->data);
+        cl_handle_sv_user_list(msg->data);
+        break;
+    }
+    case MSGTYPE_SERVER_MSG: {
+        printf("received message (0x%02x): <%s> %s\n", msg->type, msg->target.name, msg->data);
+        cl_pres_display_msg(NULL, strdup(msg->data));
+        break;
+    }
+    case MSGTYPE_SERVER_QUIT: {
+        printf("received message (0x%02x): <%s> %s\n", msg->type, msg->target.name, msg->data);
+        cl_running = false;
+        break;
+    }
+    default: {
+        printf("received message of unknown type (0x%02x)\n", msg->type);
+        break;
+    }
+    }
+}
+
 void * cl_msg_recv_thrd_proc(void *args)
 {
     int sockfd = *((int *) args);
     while (cl_running) {
         Message msg;
+
         fd_set readfds;
         struct timeval timeout;
         int rv;
-
         FD_ZERO(&readfds);
         FD_SET(sockfd, &readfds);
         timeout.tv_sec = 1;
@@ -147,35 +198,7 @@ void * cl_msg_recv_thrd_proc(void *args)
                 continue;
             }
             net_recv_msg(sockfd, &msg);
-            if (msg.type == MSGTYPE_CLIENT_MSG) {
-                printf("received message (%d): <%s> %s\n", msg.type, msg.target.name, msg.data);
-                cl_pres_display_msg(strdup(msg.target.name), strdup(msg.data));
-            } else if (msg.type == MSGTYPE_SERVER_INFO) {
-                printf("received message (%d): <%s> %s\n", msg.type, msg.target.name, msg.data);
-                cl_pres_display_msg(NULL, strdup(msg.data));
-            } else if (msg.type == MSGTYPE_SERVER_USER_JOINED) {
-                printf("received message (%d): <%s> %s\n", msg.type, msg.target.name, msg.data);
-                cl_pres_add_user(strdup(msg.data));
-                char *join_msg = malloc(100);
-                snprintf(join_msg, 100, "* %s has joined the chat.", msg.data);
-                cl_pres_display_msg(NULL, join_msg);
-            } else if (msg.type == MSGTYPE_SERVER_USER_LEFT) {
-                printf("received message (%d): <%s> %s\n", msg.type, msg.target.name, msg.data);
-                cl_pres_remove_user(strdup(msg.data));
-                char *leave_msg = malloc(100);
-                snprintf(leave_msg, 100, "* %s has left the chat.", msg.data);
-                cl_pres_display_msg(NULL, leave_msg);
-            } else if (msg.type == MSGTYPE_SERVER_USER_LIST) {
-                printf("received message (%d): <%s> %s\n", msg.type, msg.target.name, msg.data);
-                cl_handle_sv_user_list(msg.data);
-            } else if (msg.type == MSGTYPE_SERVER_MSG) {
-                printf("received message (%d): <%s> %s\n", msg.type, msg.target.name, msg.data);
-                cl_pres_display_msg(NULL, strdup(msg.data));
-            } else if (msg.type == MSGTYPE_SERVER_QUIT) {
-                printf("received message (%d): <%s> %s\n", msg.type, msg.target.name, msg.data);
-                cl_running = false;
-                break;
-            }
+            cl_handle_msg(&msg);
         }
     }
     return NULL;
