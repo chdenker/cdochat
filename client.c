@@ -94,7 +94,7 @@ void cl_send_msg(char *msg)
 }
 
 ClientPresenter cl_pres = {
-    .gui_ops = {
+    .ui_ops = {
         .display_msg = NULL,    // initialized by gui_init()
         .send_msg = cl_send_msg,
         .add_user = NULL,       // initialized by gui_init()
