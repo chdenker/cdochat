@@ -5,6 +5,8 @@
 
 #include <string.h>
 
+#define UNUSED(x)   ((void) (x))
+
 static GtkWidget *user_list = NULL;
 static GtkWidget *chat_view = NULL;
 
@@ -32,13 +34,16 @@ static void gui_display_msg(char *username, char *msg)
     free(msg);
 }
 
-static void gui_add_user(char *username) {
+static void gui_add_user(char *username)
+{
     if (user_list != NULL && username != NULL) {
         gtk_list_box_append(GTK_LIST_BOX(user_list), gtk_label_new(username));
     }
     free(username);
 }
-static void gui_remove_user(char *username) {
+
+static void gui_remove_user(char *username)
+{
     if (user_list != NULL && username != NULL) {
         GtkWidget *row = gtk_widget_get_first_child(user_list);
         while (row != NULL) {
@@ -55,24 +60,30 @@ static void gui_remove_user(char *username) {
 }
 
 // Callback for the Send button
-static void gui_cb_on_send_clicked(GtkButton *button, gpointer user_data) {
+static void gui_cb_on_send_clicked(GtkButton *button, gpointer user_data)
+{
+    UNUSED(button);
+
     GtkEditable *editable = GTK_EDITABLE(user_data);
-    gchar *text = gtk_editable_get_text(editable);
+    const gchar *text = gtk_editable_get_text(editable);
     if (text != NULL && *text != '\0') {
         char *msg_text = strdup(text);
         cl_pres_send_msg(msg_text);
         gtk_editable_set_text(editable, "");
     }
-
     // g_free(text);    // TODO: Does this leak memory if not free'd?
 }
 
-static void gui_cb_on_entry_activate(GtkEntry *entry, gpointer user_data) {
+static void gui_cb_on_entry_activate(GtkEntry *entry, gpointer user_data)
+{
+    UNUSED(entry);
+
     // Simulate clicking the Send button by calling the same callback
     gui_cb_on_send_clicked(NULL, user_data);
 }
 
-static void gui_activate(GtkApplication *app, gpointer user_data) {
+static void gui_activate(GtkApplication *app, gpointer user_data)
+{
     sem_t *gui_init_sem = (sem_t *) user_data;
 
     // Main window
@@ -135,16 +146,16 @@ static void gui_activate(GtkApplication *app, gpointer user_data) {
     sem_post(gui_init_sem);
 }
 
-void gui_init(int argc, char **argv, sem_t *gui_init_sem) {
+void gui_init(int argc, char **argv, sem_t *gui_init_sem)
+{
     cl_pres_display_msg = gui_display_msg;
     cl_pres_add_user = gui_add_user;
     cl_pres_remove_user = gui_remove_user;
     
     GtkApplication *app;
-    int status;
     
     app = gtk_application_new(NULL, G_APPLICATION_DEFAULT_FLAGS);
     g_signal_connect(app, "activate", G_CALLBACK(gui_activate), gui_init_sem);
-    status = g_application_run(G_APPLICATION(app), argc, argv);
+    g_application_run(G_APPLICATION(app), argc, argv);
     g_object_unref(app);
 }
