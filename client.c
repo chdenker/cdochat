@@ -16,6 +16,10 @@
 #include <sys/types.h>
 #include <unistd.h>
 
+// Used for embedding received message data 
+// into a string that shall be displayed.
+#define DISPLAY_MSG_SIZE     MSGSIZE * 2
+
 typedef struct client_data {
     int sockfd;
     char name[NAMESIZE];
@@ -95,12 +99,14 @@ void cl_send_msg(char *msg)
 
 ClientPresenter cl_pres = {
     .ui_ops = {
-        .display_msg = NULL,    // initialized by gui_init()
+        .display_msg = NULL,            // initialized by gui_init()
         .send_msg = cl_send_msg,
-        .add_user = NULL,       // initialized by gui_init()
-        .remove_user = NULL     // initialized by gui_init()
+        .add_user = NULL,               // initialized by gui_init()
+        .remove_user = NULL,            // initialized by gui_init()
+        .notify_connected = NULL,       // initialized by gui_init()
+        .notify_disconnected = NULL     // initialized by gui_init()
     },
-    .client_data = NULL
+    .client_data = NULL                 // initialized by main function
 };
 
 void * gui_thrd_proc(void *args)
@@ -113,10 +119,13 @@ void * gui_thrd_proc(void *args)
 
 void cl_handle_sv_user_list(char *userlist)
 {
+    ClientData *cld = (ClientData *) cl_pres.client_data;
     static char *save;
     char *username = strtok_r(userlist, " ", &save);
     while (username != NULL) {
-        cl_pres_add_user(strdup(username));
+        if (strncmp(username, cld->name, MAXNAMELEN) != 0) {
+            cl_pres_add_user(strdup(username));
+        }
         username = strtok_r(NULL, " ", &save);
     }
 }
@@ -124,35 +133,9 @@ void cl_handle_sv_user_list(char *userlist)
 void cl_handle_msg(Message *msg)
 {
     switch (msg->type) {
-    case MSGTYPE_CLIENT_MSG: {
-        printf("received message (0x%02x): <%s> %s\n", msg->type, msg->target.name, msg->data);
-        cl_pres_display_msg(strdup(msg->target.name), strdup(msg->data));
-        break;
-    }
     case MSGTYPE_SERVER_INFO: {
         printf("received message (0x%02x): %s\n", msg->type, msg->data);
         cl_pres_display_msg(NULL, strdup(msg->data));
-        break;
-    }
-    case MSGTYPE_SERVER_USER_JOINED: {
-        printf("received message (0x%02x): %s\n", msg->type, msg->data);
-        cl_pres_add_user(strdup(msg->data));
-        char *join_msg = malloc(100);
-        snprintf(join_msg, 100, "* %s has joined the chat.", msg->data);
-        cl_pres_display_msg(NULL, join_msg);
-        break;
-    }
-    case MSGTYPE_SERVER_USER_LEFT: {
-        printf("received message (0x%02x): %s\n", msg->type, msg->data);
-        cl_pres_remove_user(strdup(msg->data));
-        char *leave_msg = malloc(100);
-        snprintf(leave_msg, 100, "* %s has left the chat.", msg->data);
-        cl_pres_display_msg(NULL, leave_msg);
-        break;
-    }
-    case MSGTYPE_SERVER_USER_LIST: {
-        printf("received message (0x%02x): %s\n", msg->type, msg->data);
-        cl_handle_sv_user_list(msg->data);
         break;
     }
     case MSGTYPE_SERVER_MSG: {
@@ -163,6 +146,47 @@ void cl_handle_msg(Message *msg)
     case MSGTYPE_SERVER_QUIT: {
         printf("received message (0x%02x): %s\n", msg->type, msg->data);
         cl_running = false;
+        break;
+    }
+    case MSGTYPE_SERVER_DENY: {
+        printf("received message (0x%02x): %s\n", msg->type, msg->data);
+        char *deny_msg = malloc(DISPLAY_MSG_SIZE);
+        snprintf(deny_msg, DISPLAY_MSG_SIZE, "* Server denied connection: %s", msg->data);
+        cl_pres_display_msg(NULL, deny_msg);
+        cl_running = false;
+        break;
+    }
+    case MSGTYPE_SERVER_USER_JOINED: {
+        ClientData *cld = (ClientData *) cl_pres.client_data;
+
+        printf("received message (0x%02x): %s\n", msg->type, msg->data);
+
+        if (strncmp(msg->data, cld->name, NAMESIZE) == 0) {
+            cl_pres_notify_connected();
+        }
+
+        cl_pres_add_user(strdup(msg->data));
+        char *join_msg = malloc(DISPLAY_MSG_SIZE);
+        snprintf(join_msg, DISPLAY_MSG_SIZE, "* %s has joined the chat.", msg->data);
+        cl_pres_display_msg(NULL, join_msg);
+        break;
+    }
+    case MSGTYPE_SERVER_USER_LEFT: {
+        printf("received message (0x%02x): %s\n", msg->type, msg->data);
+        cl_pres_remove_user(strdup(msg->data));
+        char *leave_msg = malloc(DISPLAY_MSG_SIZE);
+        snprintf(leave_msg, DISPLAY_MSG_SIZE, "* %s has left the chat.", msg->data);
+        cl_pres_display_msg(NULL, leave_msg);
+        break;
+    }
+    case MSGTYPE_SERVER_USER_LIST: {
+        printf("received message (0x%02x): %s\n", msg->type, msg->data);
+        cl_handle_sv_user_list(msg->data);
+        break;
+    }
+    case MSGTYPE_CLIENT_MSG: {
+        printf("received message (0x%02x): <%s> %s\n", msg->type, msg->target.name, msg->data);
+        cl_pres_display_msg(strdup(msg->target.name), strdup(msg->data));
         break;
     }
     default: {
@@ -222,19 +246,11 @@ int main(int argc, char *argv[])
 
     cl_pres.client_data = &cld;
 
-    Message msg_welcome;
-    net_recv_msg(sockfd, &msg_welcome);
-    printf("main: Received message { %d, %s }\n", msg_welcome.type, msg_welcome.data);
-
     Message msg_cl_info;
     memset(&msg_cl_info, 0, sizeof msg_cl_info);
     msg_cl_info.type = MSGTYPE_CLIENT_INFO;
     snprintf(msg_cl_info.data, NAMESIZE, "%s", argv[3]);
     net_send_msg(sockfd, &msg_cl_info);
-
-    Message msg_join;
-    net_recv_msg(sockfd, &msg_join); // User join message
-    printf("%s\n", msg_join.data);
 
     pthread_t gui_thrd;
 
@@ -247,12 +263,6 @@ int main(int argc, char *argv[])
     pthread_create(&gui_thrd, NULL, gui_thrd_proc, &gui_params);
     sem_wait(&gui_params.gui_init_sem);
     sem_destroy(&gui_params.gui_init_sem);
-
-    cl_pres_display_msg(NULL, strdup(msg_welcome.data));
-
-    char join_msg_str[100];
-    snprintf(join_msg_str, 100, "* %s has joined the chat.", msg_join.data);
-    cl_pres_display_msg(NULL, strdup(join_msg_str));
 
     pthread_t msg_recv_thrd;
 
