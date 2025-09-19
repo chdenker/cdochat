@@ -3,12 +3,25 @@
 #include <glib.h>
 #include <gtk/gtk.h>
 
+#include <stdbool.h>
 #include <string.h>
 
 #define UNUSED(x)   ((void) (x))
 
 static GtkWidget *user_list = NULL;
 static GtkWidget *chat_view = NULL;
+
+static bool connected = false;
+
+static void gui_notify_connected(void)
+{
+    connected = true;
+}
+
+static void gui_notify_disconnected(void)
+{
+    connected = false;
+}
 
 static void gui_display_msg(char *username, char *msg)
 {
@@ -63,9 +76,16 @@ static void gui_remove_user(char *username)
 static void gui_cb_on_send_clicked(GtkButton *button, gpointer user_data)
 {
     UNUSED(button);
-
+    
     GtkEditable *editable = GTK_EDITABLE(user_data);
     const gchar *text = gtk_editable_get_text(editable);
+
+    if (!connected) {
+        gui_display_msg(NULL, strdup("* Error: No connection to a server"));
+        gtk_editable_set_text(editable, "");
+        return;
+    }
+
     if (text != NULL && *text != '\0') {
         char *msg_text = strdup(text);
         cl_pres_send_msg(msg_text);
@@ -151,6 +171,8 @@ void gui_init(int argc, char **argv, sem_t *gui_init_sem)
     cl_pres_display_msg = gui_display_msg;
     cl_pres_add_user = gui_add_user;
     cl_pres_remove_user = gui_remove_user;
+    cl_pres_notify_connected = gui_notify_connected;
+    cl_pres_notify_disconnected = gui_notify_disconnected;
     
     GtkApplication *app;
     
