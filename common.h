@@ -107,4 +107,9 @@ int net_recv_msg(int sockfd, Message *msg);
         syslog(LOG_DEBUG, "%s: " fmt, __FUNCTION__, ##__VA_ARGS__);     \
     } while (0)
 
+// Other utilities
+
+#define STRINGIFY_(x) #x
+#define STRINGIFY(x) STRINGIFY_(x)
+
 #endif

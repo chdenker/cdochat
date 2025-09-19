@@ -25,6 +25,10 @@
 #define MAXUSERS 10
 #define SESSION_CLEANER_INTERVAL 2  // seconds
 
+// Macro hack used to silence snprintf truncation compiler warnings
+// that we would get if we use "%.15s" directly in snprintf.
+#define FMTSTR_USERNAME    "%." STRINGIFY(MAXNAMELEN) "s"
+
 typedef ListElement SessionListElement;
 
 typedef struct session {
@@ -277,7 +281,7 @@ int sv_request_user_info(int user_socket, char user_name[NAMESIZE])
         return -1;
     }
 
-    snprintf(user_name, NAMESIZE, "%s", reply.data);
+    snprintf(user_name, NAMESIZE, FMTSTR_USERNAME, reply.data);
 
     log_debug("exit, user_name = %s\n", user_name);
 
@@ -543,9 +547,9 @@ int main(int argc, char *argv[])
     };
 
     printf("server: wait for connections...\n");
-    
+
     pthread_create(&session_cleaner_thrd, NULL, sv_session_cleaner_proc, &svd);
-    
+
     sv_setup_signal_handling();
 
     while (true) {
@@ -567,7 +571,14 @@ int main(int argc, char *argv[])
         }
 
         char user_name[NAMESIZE] = { 0 };
-        sv_request_user_info(newfd, user_name);
+        int result = 0;
+        result = sv_request_user_info(newfd, user_name);
+        if (result != 0) {
+            sv_deny_user(newfd);
+            log_debug("closing socket newfd = %d\n", newfd);
+            close(newfd);
+            continue;
+        }
         User *new_usr = sv_add_user(&svd, user_name);
 
         Session *new_session = malloc(sizeof *new_session);
