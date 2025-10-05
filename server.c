@@ -8,6 +8,8 @@
 
 #include <arpa/inet.h>
 #include <ctype.h>
+#include <errno.h>
+#include <fcntl.h>
 #include <netdb.h>
 #include <netinet/in.h>
 #include <pthread.h>
@@ -17,7 +19,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/resource.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <sys/types.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -139,7 +143,7 @@ struct addrinfo * sv_create_server_info(char *port)
     struct addrinfo *servinfo;
     int ret;
     if ((ret = getaddrinfo(NULL, port, &hints, &servinfo)) != 0) {
-        fprintf(stderr, "%s: getaddrinfo: %s\n", __FUNCTION__, gai_strerror(ret));
+        log_error("getaddrinfo: %s", gai_strerror(ret));
         exit(1);
     }
     return servinfo;
@@ -159,19 +163,21 @@ int sv_setup_listening_socket(char *port)
     struct addrinfo *p;
     for (p = servinfo; p != NULL; p = p->ai_next) {
         if ((sockfd = socket(p->ai_family, p->ai_socktype, p->ai_protocol)) == -1) {
-            perror("server: socket");
+            log_error("server: socket");
             continue;
         }
 
         // loose the "Address already in use" error message
         if (setsockopt(sockfd, SOL_SOCKET, SO_REUSEADDR, &(int){1}, sizeof (int)) == -1) {
-            perror("setsockopt");
+            log_error("setsockopt SO_REUSEADDR");
+            close(sockfd);
             exit(-1);
         }
 
         if (bind(sockfd, p->ai_addr, p->ai_addrlen) == -1) {
+            log_error("server: bind");
+            log_error("errno = %d", errno);
             close(sockfd);
-            perror("server: bind");
             continue;
         }
 
@@ -181,33 +187,34 @@ int sv_setup_listening_socket(char *port)
     sv_destroy_server_info(servinfo);
 
     if (p == NULL) {
-        fprintf(stderr, "server: failed to bind\n");
+        log_error("server: failed to bind\n");
+        close(sockfd);
         exit(1);
     }
 
     if (listen(sockfd, BACKLOG) == -1) {
-        perror("listen");
+        log_error("listen");
+        close(sockfd);
         exit(1);
     }
-
     return sockfd;
 }
 
 int sv_accept_connection(int sockfd)
 {
-    log_debug("entry, sockfd = %d\n", sockfd);
+    // log_debug("entry, sockfd = %d\n", sockfd);
     struct sockaddr_storage their_addr;
     socklen_t sin_size = sizeof their_addr;
     int newfd = accept(sockfd, (struct sockaddr *) &their_addr, &sin_size);
     if (newfd == -1) {
-        perror("accept");
+        // log_error("accept() failed");
         return -1;
     }
 
     char s[INET6_ADDRSTRLEN];
     inet_ntop(their_addr.ss_family, net_get_in_addr((struct sockaddr *) &their_addr), s, sizeof s);
     log_debug("got connection from %s\n", s);
-    log_debug("exit, newfd = %d\n", newfd);
+    // log_debug("exit, newfd = %d\n", newfd);
     return newfd;
 }
 
@@ -367,7 +374,7 @@ void * sv_handle_user(void *args)
         log_debug("new message {type = 0x%02x}\n", msg.type);
         switch (msg.type) {
         case MSGTYPE_CLIENT_MSG:
-            printf("<%s> %s\n", msg.target.name, msg.data);
+            log_debug("<%s> %s\n", msg.target.name, msg.data);
             sv_broadcast(&svd->sess_list, &msg);
             break;
         case MSGTYPE_CLIENT_QUIT:
@@ -439,15 +446,15 @@ void sv_delete_user(ServerData *svd, char *user_name)
 void sv_cleanup_sessions(ServerData *svd)
 {
     SessionListElement *sess_list = &svd->sess_list;
-    UserNodeListElement *user_list = &svd->user_list;
+    // UserNodeListElement *user_list = &svd->user_list;
 
-    log_debug("entry, sess_list = %p, user_list = %p, svd->user_cnt = %zu\n", sess_list, user_list, sv_get_user_count(svd));
+    // log_debug("entry, sess_list = %p, user_list = %p, svd->user_cnt = %zu\n", sess_list, user_list, sv_get_user_count(svd));
 
     // Cleanup inactive users and sessions
     for (SessionListElement *sess_it = sess_list->next; sess_it != sess_list; sess_it = sess_it->next) {
         SessionListElement *tmp = sess_it->next;
         Session *session = container_of(sess_it, Session, list);
-        log_debug("session->active = %d\n", session->active);
+        // log_debug("session->active = %d\n", session->active);
         if (!sv_session_is_active(session)) {
             // Remove inactive user from user node list
             sv_delete_user(svd, session->user->name);
@@ -464,14 +471,14 @@ void sv_cleanup_sessions(ServerData *svd)
             sess_it = tmp;
         }
     }
-    log_debug("exit\n");
+    // log_debug("exit\n");
 }
 
 void *sv_session_cleaner_proc(void *args)
 {
     ServerData *svd = (ServerData *) args;
     while (sv_is_active(svd) || svd->sess_cnt > 0) {
-        log_debug("active\n");
+        // log_debug("active\n");
         sleep(SESSION_CLEANER_INTERVAL);
         sv_cleanup_sessions(svd);
     }
@@ -505,7 +512,7 @@ void sv_stop_server(ServerData *svd)
 
 void sv_terminate(int signo)
 {
-    printf("sv_terminate called\n");
+    log_debug("sv_terminate called\n");
     log_debug("Received signo(%d)\n", signo);
     terminated = true;
 }
@@ -526,14 +533,77 @@ void sv_setup_signal_handling(void)
     }
 }
 
+void sv_daemonize(const char *cmd)
+{
+    umask(0);
+
+    pid_t pid;
+    if ((pid = fork()) < 0) {
+        fprintf(stderr, "cannot fork");
+        exit(1);
+    } else if (pid != 0) {
+        // parent
+        exit(0);
+    }
+    setsid();
+
+    struct sigaction sa;
+    sa.sa_handler = SIG_IGN;
+    sigemptyset(&sa.sa_mask);
+    sa.sa_flags = 0;
+    if (sigaction(SIGHUP, &sa, NULL) < 0) {
+        fprintf(stderr, "cannot ignore SIGHUP");
+        exit(1);
+    }
+    if ((pid = fork()) < 0) {
+        fprintf(stderr, "cannot fork");
+        exit(1);
+    } else if (pid != 0) {
+        // parent
+        exit(0);
+    }
+
+    if (chdir("/") < 0) {
+        fprintf(stderr, "cannot change directory to /");
+        exit(1);
+    }
+
+    // close all open file descriptors
+    long maxfd = sysconf(_SC_OPEN_MAX);
+    if (maxfd == -1) {
+        fprintf(stderr, "sysconf(_SC_OPEN_MAX) failed, errno = %d", errno);
+        exit(1);
+    }
+    for (int i = 0; i < maxfd; i++) {
+        close(i);
+    }
+
+    // Attach file descriptors 0, 1 and 2 to /dev/null
+    int fd0 = open("/dev/null", O_RDWR);
+    int fd1 = dup(0);
+    int fd2 = dup(0);
+
+    openlog(cmd, LOG_CONS, LOG_DAEMON);
+
+    if (fd0 != 0 || fd1 != 1 || fd2 != 2) {
+        log_error("unexpected file descriptors %d %d %d", fd0, fd1, fd2);
+        exit(1);
+    }
+}
+
 int main(int argc, char *argv[])
 {
-    log_warning("starting server...\n");
-
     if (argc != 2) {
         fprintf(stderr, "usage: server port\n");
         exit(1);
     }
+
+    sv_daemonize(argv[0]);
+
+    // Note to self: Do not use syslog() before all file descriptors have been closed
+    // (and before the subsequent openlog() call) inside sv_daemonize(). 
+    // This leads to annoying bugs with the accept() call on the socket file descriptor later...
+    log_info("starting server...\n");
 
     int sockfd = sv_setup_listening_socket(argv[1]);
 
@@ -546,7 +616,7 @@ int main(int argc, char *argv[])
         .mtx = PTHREAD_MUTEX_INITIALIZER
     };
 
-    printf("server: wait for connections...\n");
+    log_info("server: wait for connections...\n");
 
     pthread_create(&session_cleaner_thrd, NULL, sv_session_cleaner_proc, &svd);
 
@@ -592,6 +662,7 @@ int main(int argc, char *argv[])
     }
 
     sv_stop_server(&svd);
+    closelog();
 
     return 0;
 }
