@@ -1,7 +1,13 @@
-// PrimitiveChat server code
+// cochat
+//
+// Server daemon
+//
+// Author:      Christopher Denker
+// License:     See LICENSE.txt
+// Date:        October 2025
 //
 // Run the server using:
-// ./server PORT
+//   cochatd PORT
 //
 
 #include "common.h"

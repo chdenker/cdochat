@@ -1,4 +1,15 @@
-// PrimitiveChat client code
+// cochat
+//
+// Client
+//
+// Author:      Christopher Denker
+// License:     See LICENSE.txt
+// Date:        October 2025
+//
+// Run the client using:
+//   cochat HOST PORT USERNAME
+//
+
 #include "common.h"
 #include "gui.h"
 

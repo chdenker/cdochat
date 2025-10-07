@@ -1,3 +1,12 @@
+// cochat
+//
+// Utilities
+//
+// Author:      Christopher Denker
+// License:     See LICENSE.txt
+// Date:        October 2025
+//
+
 #include "common.h"
 
 #include <netinet/in.h>

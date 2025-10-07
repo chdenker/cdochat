@@ -1,3 +1,12 @@
+// cochat
+//
+// Client GUI
+//
+// Author:      Christopher Denker
+// License:     See LICENSE.txt
+// Date:        October 2025
+//
+
 #include "gui.h"
 
 #include <glib.h>
