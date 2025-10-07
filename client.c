@@ -150,17 +150,17 @@ void cl_handle_msg(Message *msg)
         break;
     }
     case MSGTYPE_SERVER_MSG: {
-        printf("received message (0x%02x): %s\n", msg->type, msg->data);
+        printf("received message (%#04x): %s\n", msg->type, msg->data);
         cl_pres_display_msg(NULL, strdup(msg->data));
         break;
     }
     case MSGTYPE_SERVER_QUIT: {
-        printf("received message (0x%02x): %s\n", msg->type, msg->data);
+        printf("received message (%#04x): %s\n", msg->type, msg->data);
         cl_running = false;
         break;
     }
     case MSGTYPE_SERVER_DENY: {
-        printf("received message (0x%02x): %s\n", msg->type, msg->data);
+        printf("received message (%#04x): %s\n", msg->type, msg->data);
         char *deny_msg = malloc(DISPLAY_MSG_SIZE);
         snprintf(deny_msg, DISPLAY_MSG_SIZE, "* Server denied connection: %s", msg->data);
         cl_pres_display_msg(NULL, deny_msg);
@@ -170,7 +170,7 @@ void cl_handle_msg(Message *msg)
     case MSGTYPE_SERVER_USER_JOINED: {
         ClientData *cld = (ClientData *) cl_pres.client_data;
 
-        printf("received message (0x%02x): %s\n", msg->type, msg->data);
+        printf("received message (%#04x): %s\n", msg->type, msg->data);
 
         if (strncmp(msg->data, cld->name, NAMESIZE) == 0) {
             cl_pres_notify_connected();
@@ -183,7 +183,7 @@ void cl_handle_msg(Message *msg)
         break;
     }
     case MSGTYPE_SERVER_USER_LEFT: {
-        printf("received message (0x%02x): %s\n", msg->type, msg->data);
+        printf("received message (%#04x): %s\n", msg->type, msg->data);
         cl_pres_remove_user(strdup(msg->data));
         char *leave_msg = malloc(DISPLAY_MSG_SIZE);
         snprintf(leave_msg, DISPLAY_MSG_SIZE, "* %s has left the chat.", msg->data);
@@ -191,17 +191,17 @@ void cl_handle_msg(Message *msg)
         break;
     }
     case MSGTYPE_SERVER_USER_LIST: {
-        printf("received message (0x%02x): %s\n", msg->type, msg->data);
+        printf("received message (%#04x): %s\n", msg->type, msg->data);
         cl_handle_sv_user_list(msg->data);
         break;
     }
     case MSGTYPE_CLIENT_MSG: {
-        printf("received message (0x%02x): <%s> %s\n", msg->type, msg->target.name, msg->data);
+        printf("received message (%#04x): <%s> %s\n", msg->type, msg->target.name, msg->data);
         cl_pres_display_msg(strdup(msg->target.name), strdup(msg->data));
         break;
     }
     default: {
-        printf("received message of unknown type (0x%02x)\n", msg->type);
+        printf("received message of unknown type (%#04x)\n", msg->type);
         break;
     }
     }
