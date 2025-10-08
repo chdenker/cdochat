@@ -1,4 +1,4 @@
-// cochat
+// cdochat
 //
 // Client
 //
@@ -7,7 +7,7 @@
 // Date:        October 2025
 //
 // Run the client using:
-//   cochat HOST PORT USERNAME
+//   cdochat HOST PORT USERNAME
 //
 
 #include "common.h"

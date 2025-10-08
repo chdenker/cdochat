@@ -11,10 +11,10 @@ debug: CFLAGS = -Wall -Wextra -O0 -D_POSIX_C_SOURCE=200809L -ggdb
 debug: all
 
 server: server.c common.c
-	$(CC) $(CFLAGS) server.c common.c -o cochatd $(LDFLAGS)
+	$(CC) $(CFLAGS) server.c common.c -o cdochatd $(LDFLAGS)
 
 client: client.c common.c
-	$(CC) $(CFLAGS) client.c gui.c common.c -o cochat $(GTK_CFLAGS) $(GTK_LIBS) $(LDFLAGS)
+	$(CC) $(CFLAGS) client.c gui.c common.c -o cdochat $(GTK_CFLAGS) $(GTK_LIBS) $(LDFLAGS)
 
 clean:
-	rm -f cochatd cochat
+	rm -f cdochatd cdochat

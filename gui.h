@@ -1,4 +1,4 @@
-// cochat
+// cdochat
 //
 // Client GUI
 //

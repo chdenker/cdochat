@@ -1,4 +1,4 @@
-// cochat
+// cdochat
 //
 // Server daemon
 //
@@ -7,7 +7,7 @@
 // Date:        October 2025
 //
 // Run the server using:
-//   cochatd PORT
+//   cdochatd PORT
 //
 
 #include "common.h"
