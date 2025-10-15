@@ -48,7 +48,7 @@ static void gui_display_msg(char *username, char *msg)
         gtk_text_buffer_get_end_iter(buffer, &end_iter);
         gtk_text_buffer_insert(buffer, &end_iter, line, -1);
 
-        g_free(line);   // TODO: necessary?
+        g_free(line);
     }
     if (username) {
         free(username);
@@ -100,7 +100,6 @@ static void gui_cb_on_send_clicked(GtkButton *button, gpointer user_data)
         cl_pres_send_msg(msg_text);
         gtk_editable_set_text(editable, "");
     }
-    // g_free(text);    // TODO: Does this leak memory if not free'd?
 }
 
 static void gui_cb_on_entry_activate(GtkEntry *entry, gpointer user_data)
@@ -119,6 +118,8 @@ static void gui_activate(GtkApplication *app, gpointer user_data)
     GtkWidget *window = gtk_application_window_new(app);
     gtk_window_set_title(GTK_WINDOW(window), "cdochat");
     gtk_window_set_default_size(GTK_WINDOW(window), 600, 400);
+
+    g_signal_connect(window, "close-request", G_CALLBACK(g_application_quit), app);
 
     // Main horizontal box: left (chat), right (users)
     GtkWidget *main_box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
